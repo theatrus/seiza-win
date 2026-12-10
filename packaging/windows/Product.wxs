@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package
-      Name="Seiza for Windows"
+      Name="Seiza Desktop"
       Manufacturer="Seiza"
       Version="$(var.SeizaVersion)"
       UpgradeCode="9E48A749-B21A-4EB9-9417-B1A5AA61D2F6"
@@ -9,11 +9,11 @@
       InstallerVersion="500"
       Scope="perMachine"
       Compressed="yes">
-    <SummaryInformation Description="Seiza native astronomy image viewer and plate solver" />
+    <SummaryInformation Description="Seiza Desktop astronomy image viewer and plate solver" />
     <!-- Older packages may fail their Shell notification after uninstall has
          committed. The checked action below must confirm removal before we
          accept that failure; genuine uninstall failures still stop setup. -->
-    <MajorUpgrade IgnoreRemoveFailure="yes" DowngradeErrorMessage="A newer version of Seiza for Windows is already installed." />
+    <MajorUpgrade IgnoreRemoveFailure="yes" DowngradeErrorMessage="A newer version of Seiza Desktop is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -49,7 +49,7 @@
           Type="string"
           Value="Software\Seiza\Capabilities"
           KeyPath="yes" />
-      <RegistryValue Root="HKLM" Key="Software\Seiza\Capabilities" Name="ApplicationName" Type="string" Value="Seiza" />
+      <RegistryValue Root="HKLM" Key="Software\Seiza\Capabilities" Name="ApplicationName" Type="string" Value="Seiza Desktop" />
       <RegistryValue Root="HKLM" Key="Software\Seiza\Capabilities" Name="ApplicationDescription" Type="string" Value="Native astronomy image viewer and plate solver" />
       <RegistryValue Root="HKLM" Key="Software\Seiza\Capabilities\FileAssociations" Name=".fit" Type="string" Value="Seiza.FitsFile" />
       <RegistryValue Root="HKLM" Key="Software\Seiza\Capabilities\FileAssociations" Name=".fits" Type="string" Value="Seiza.FitsFile" />
@@ -111,7 +111,7 @@
 
     <Feature
         Id="MainFeature"
-        Title="Seiza for Windows"
+        Title="Seiza Desktop"
         Description="Seiza application and self-contained runtimes"
         Level="1"
         AllowAbsent="no"

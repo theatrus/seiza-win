@@ -449,9 +449,9 @@ jobs:
             --appcast-output-directory .\dist `
             --base-url $releaseBase `
             --change-log-path $appcastNotes `
-            --product-name "Seiza for Windows" `
+            --product-name "Seiza Desktop for Windows" `
             --os windows-x64 `
-            --description-tag "Seiza for Windows updates" `
+            --description-tag "Seiza Desktop for Windows updates" `
             --link-tag "https://github.com/$($env:GITHUB_REPOSITORY)/releases/latest/download/appcast.xml" `
             --use-ed25519-signature-attribute `
             --human-readable true
@@ -500,7 +500,7 @@ jobs:
         run: |
           gh release create $env:GITHUB_REF_NAME `
             --verify-tag `
-            --title "Seiza for Windows $($env:GITHUB_REF_NAME)" `
+            --title "Seiza Desktop for Windows $($env:GITHUB_REF_NAME)" `
             --notes-file $env:RELEASE_NOTES `
             ".\dist\seiza-$($env:SEIZA_VERSION)-windows-x86_64.msi" `
             .\dist\appcast.xml `

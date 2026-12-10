@@ -30,7 +30,7 @@ public sealed class ColorStackWindow : Window, IDisposable
 
     public ColorStackWindow(string? initialRgb = null)
     {
-        Title = "Color stacking — Seiza";
+        Title = "Color stacking — Seiza Desktop";
         WindowIcon.Apply(AppWindow);
         AppWindow.Resize(new SizeInt32(760, 920));
         _mode.Items.Add("Combine aligned R / G / B (optional L)");

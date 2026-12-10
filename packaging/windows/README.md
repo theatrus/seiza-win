@@ -1,7 +1,7 @@
 # Windows installer
 
-The WiX 4 MSI installs Seiza for every user into `Program Files\Seiza for
-Windows`, adds a shared Start Menu shortcut, and registers Seiza with Windows
+The WiX 4 MSI installs Seiza Desktop for every user into `Program Files\Seiza for
+Windows`, adds the **Seiza** Start menu shortcut, and registers Seiza Desktop with Windows
 Default Apps for `.fit`, `.fits`, `.fts`, and `.xisf` files. It also registers
 `SeizaThumbnailProvider.dll`, a native Rust Explorer shell extension containing
 content-thumbnail and Preview Pane handlers for all four extensions.

@@ -32,7 +32,7 @@
                 <AppBarSeparator />
                 <AppBarButton Click="CheckForUpdates_Click" Label="Check for updates…" />
                 <AppBarSeparator />
-                <AppBarButton Click="About_Click" Label="About Seiza" />
+                <AppBarButton Click="About_Click" Label="About Seiza Desktop" />
             </CommandBar.SecondaryCommands>
 
             <AppBarButton
@@ -347,7 +347,7 @@
             <AppBarButton
                 Click="CatalogSettings_Click"
                 Label="Settings"
-                ToolTipService.ToolTip="Seiza settings">
+                ToolTipService.ToolTip="Seiza Desktop settings">
                 <AppBarButton.Icon>
                     <FontIcon Glyph="&#xE713;" />
                 </AppBarButton.Icon>
@@ -624,7 +624,7 @@
                 <TextBlock
                     HorizontalAlignment="Center"
                     Style="{StaticResource TitleTextBlockStyle}"
-                    Text="Seiza" />
+                    Text="Seiza Desktop" />
                 <TextBlock
                     HorizontalAlignment="Center"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"

@@ -15,7 +15,7 @@
   <mp:PhoneIdentity PhoneProductId="121EC2CB-D5D6-4A02-B77A-16050373A328" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>Seiza</DisplayName>
+    <DisplayName>Seiza Desktop</DisplayName>
     <PublisherDisplayName>Seiza</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>

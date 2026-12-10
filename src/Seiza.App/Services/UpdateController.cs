@@ -118,8 +118,8 @@ internal sealed class UpdateController : IDisposable
                 {
                     await ShowMessageAsync(
                         dialogOwner,
-                        "Seiza is up to date",
-                        $"You’re running the latest version of Seiza for Windows ({CurrentVersion}).");
+                        "Seiza Desktop is up to date",
+                        $"You’re running the latest version of Seiza Desktop ({CurrentVersion}).");
                 }
                 return;
             }
@@ -172,7 +172,7 @@ internal sealed class UpdateController : IDisposable
         var details = new StackPanel { Spacing = 12 };
         details.Children.Add(new TextBlock
         {
-            Text = $"Seiza for Windows {version} is available. You’re currently running {CurrentVersion}.",
+            Text = $"Seiza Desktop {version} is available. You’re currently running {CurrentVersion}.",
             TextWrapping = TextWrapping.Wrap,
         });
 
@@ -242,7 +242,7 @@ internal sealed class UpdateController : IDisposable
         _downloadDialog = new ContentDialog
         {
             XamlRoot = owner.XamlRoot,
-            Title = $"Downloading Seiza {update.ShortVersion ?? update.Version}",
+            Title = $"Downloading Seiza Desktop {update.ShortVersion ?? update.Version}",
             Content = new StackPanel
             {
                 Spacing = 12,

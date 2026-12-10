@@ -93,6 +93,10 @@ try {
         throw "Start Menu shortcut targets '$shortcutTarget' instead of '$installedApp'"
     }
 
+    $appName = Get-ItemPropertyValue -LiteralPath "HKLM:\Software\Seiza\Capabilities" -Name ApplicationName
+    if ($appName -ne "Seiza Desktop") {
+        throw "Windows Default Apps shows an unexpected name: $appName"
+    }
     $registeredApp = (Get-ItemProperty -LiteralPath $registeredApplications -Name Seiza).Seiza
     if ($registeredApp -ne "Software\Seiza\Capabilities") {
         throw "Seiza is not registered with Windows Default Apps"
@@ -149,10 +153,10 @@ try {
     do {
         $appProcess.Refresh()
         if ($appProcess.HasExited) { throw "Installed Seiza app exited with code $($appProcess.ExitCode)" }
-        if ($appProcess.MainWindowTitle -eq "Seiza") { break }
+        if ($appProcess.MainWindowTitle -eq "Seiza Desktop") { break }
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $deadline)
-    if ($appProcess.MainWindowTitle -ne "Seiza") {
+    if ($appProcess.MainWindowTitle -ne "Seiza Desktop") {
         throw "Installed Seiza did not create its main window. Last title: '$($appProcess.MainWindowTitle)'"
     }
 }
