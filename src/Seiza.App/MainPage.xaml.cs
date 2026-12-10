@@ -2002,7 +2002,7 @@ public sealed partial class MainPage : Page, IDisposable
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Open in Seiza";
+            e.DragUIOverride.Caption = "Open in Seiza Desktop";
             e.DragUIOverride.IsContentVisible = true;
         }
     }

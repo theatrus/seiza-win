@@ -1,13 +1,13 @@
-# Releasing Seiza for Windows
+# Releasing Seiza Desktop for Windows
 
 This is the maintainer runbook for preparing, publishing, and verifying a
-Seiza for Windows release. The tag-driven GitHub Actions workflow is the only
+Seiza Desktop for Windows release. The tag-driven GitHub Actions workflow is the only
 supported production release path; do not create the GitHub release or upload
 its assets manually.
 
 ## Version policy
 
-Seiza for Windows uses semantic versions and immutable `vMAJOR.MINOR.PATCH`
+Seiza Desktop for Windows uses semantic versions and immutable `vMAJOR.MINOR.PATCH`
 tags. Before 1.0, Windows and macOS keep the same `0.MINOR` product generation;
 patch versions may advance independently for platform-specific fixes. At 1.0
 and later, the apps keep the same major version while minor and patch versions
@@ -178,7 +178,7 @@ Select-String -Path src\Seiza.App\Seiza.App.csproj -Pattern '<Version>'
 Create one annotated tag on that merge commit and push only that tag:
 
 ```powershell
-git tag -a vMAJOR.MINOR.PATCH -m "Seiza for Windows MAJOR.MINOR.PATCH"
+git tag -a vMAJOR.MINOR.PATCH -m "Seiza Desktop for Windows MAJOR.MINOR.PATCH"
 git push origin vMAJOR.MINOR.PATCH
 ```
 

@@ -1,4 +1,4 @@
-# Seiza for Windows
+# Seiza Desktop for Windows
 
 **A native Windows workspace for astronomy images, stacking, and parallax video.**
 
@@ -8,13 +8,13 @@ a finished image into a camera tour with depth, motion, and titles. Seiza pairs
 a WinUI 3 interface and GPU-backed viewport with the shared
 [Seiza](https://github.com/theatrus/seiza) Rust imaging core.
 
-[Download Seiza for Windows 0.10.1 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.10.1/seiza-0.10.1-windows-x86_64.msi)
+[Download Seiza Desktop for Windows 0.10.1 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.10.1/seiza-0.10.1-windows-x86_64.msi)
 · [0.10.1 release notes](docs/releases/v0.10.1.md)
 · [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.10.1/SHA256SUMS.txt)
 · [Previous versions](https://github.com/theatrus/seiza-win/releases)
 
-**Also from Seiza:** [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
-[Seiza for Mac](https://github.com/theatrus/seiza-mac) ·
+[Seiza Desktop website](https://seiza.fyi/#downloads) · [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
+[Seiza Desktop for Mac](https://github.com/theatrus/seiza-mac) ·
 [FITS and XISF for Photoshop](https://github.com/theatrus/xisf-photoshop)
 
 ## Start a stack
@@ -892,11 +892,10 @@ remaining macOS and Windows integration work.
 
 ## Install
 
-Download the [Seiza for Windows 0.10.1 x64 MSI](https://github.com/theatrus/seiza-win/releases/download/v0.10.1/seiza-0.10.1-windows-x86_64.msi).
+Download the [Seiza Desktop for Windows (0.10.1 x64 MSI)](https://github.com/theatrus/seiza-win/releases/download/v0.10.1/seiza-0.10.1-windows-x86_64.msi).
 Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.10.1/SHA256SUMS.txt)
 are published beside it. The installer places Seiza in
-`Program Files\Seiza for Windows` for every user, adds a shared Start Menu
-shortcut, and registers `.fit`, `.fits`, `.fts`, and `.xisf` with Windows
+`Program Files\Seiza for Windows` for every user, adds a shared **Seiza** shortcut to the Start menu, and registers `.fit`, `.fits`, `.fts`, and `.xisf` with Windows
 Default Apps. It also installs native Explorer thumbnail and Preview Pane
 providers for those astronomy formats.
 

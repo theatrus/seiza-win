@@ -6,7 +6,7 @@
     <FileVersion>0.10.1.0</FileVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Company>Seiza</Company>
-    <Product>Seiza for Windows</Product>
+    <Product>Seiza Desktop</Product>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.26100.0</TargetPlatformMinVersion>
     <RootNamespace>Seiza.App</RootNamespace>

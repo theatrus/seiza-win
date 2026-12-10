@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
 
     public void SetDocumentTitle(string fileName)
     {
-        string title = $"{fileName} — Seiza";
+        string title = $"{fileName} — Seiza Desktop";
         AppTitleBar.Title = title;
         AppWindow.Title = title;
     }

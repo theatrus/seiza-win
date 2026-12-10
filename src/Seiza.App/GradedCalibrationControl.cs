@@ -278,7 +278,7 @@ internal sealed class GradedCalibrationControl : StackPanel, IDisposable
                         numeric.ValueChanged += (_, _) => { if (double.IsFinite(numeric.Value)) Set(field, JsonValue.Create(numeric.Value)); };
                         row.Children.Add(numeric); break;
                 }
-                row.Children.Add(Text(field.Help.Replace("PSF Guard", "Seiza", StringComparison.Ordinal)));
+                row.Children.Add(Text(field.Help.Replace("PSF Guard", "Seiza Desktop", StringComparison.Ordinal)));
                 var reset = new Button { Content = _scopeId.Length == 0 ? "Use native default" : "Inherit global setting" };
                 reset.Click += (_, _) => { Set(field, null); RenderSettings(); };
                 row.Children.Add(reset); rows.Children.Add(row);

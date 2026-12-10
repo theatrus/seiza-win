@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     CloseButtonText="Close"
     DefaultButton="Close"
-    Title="About Seiza"
+    Title="About Seiza Desktop"
     TitleTemplate="{StaticResource SeizaDialogTitleTemplate}">
 
     <StackPanel MinWidth="380" MaxWidth="480" Spacing="20">
@@ -17,7 +17,7 @@
             <StackPanel VerticalAlignment="Center" Spacing="2">
                 <TextBlock
                     Style="{StaticResource TitleTextBlockStyle}"
-                    Text="Seiza for Windows" />
+                    Text="Seiza Desktop" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="{x:Bind AppVersionText, Mode=OneTime}" />
@@ -46,7 +46,7 @@
 
                 <TextBlock
                     FontWeight="SemiBold"
-                    Text="Seiza version" />
+                    Text="Seiza core version" />
                 <TextBlock
                     Grid.Column="1"
                     IsTextSelectionEnabled="True"
@@ -80,7 +80,7 @@
             TextWrapping="WrapWholeWords" />
         <TextBlock
             Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-            Text="Seiza is open source under the Apache License 2.0."
+            Text="Seiza Desktop is open source under the Apache License 2.0."
             TextWrapping="Wrap" />
     </StackPanel>
 </ContentDialog>
