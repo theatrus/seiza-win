@@ -33,7 +33,7 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="Seiza Desktop"
+        DisplayName="Seiza"
         Description="Native astronomy image viewer and plate solver"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
