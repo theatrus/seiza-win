@@ -2,7 +2,7 @@
 name = "seiza-thumbnail-provider"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.92"
 publish = false
 
 [lib]
@@ -14,6 +14,8 @@ seiza-fits.workspace = true
 seiza-xisf.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+# windows 0.101 requires Send + Sync COM implementations. The shell providers
+# retain apartment-bound IStream and IUnknown references.
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

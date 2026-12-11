@@ -1,11 +1,14 @@
 //! File orchestration for the published color operations; all pixel mathematics
 //! and fit validation stay in Seiza. The managed host publishes staged outputs.
+use seiza_compose::{
+    ColorCrop, ColorNormalization, ColorOptions, ColorTransfer, ForaxxOptions,
+    NarrowbandBalanceOptions, NarrowbandPalette,
+};
 use seiza_fits::{HeaderValue, WriteHeaderCard};
 use seiza_stacking::{
-    ColorCrop, ColorNormalization, ColorOptions, ColorTransfer, ContinuumFitOptions,
-    ContinuumOrigin, ContinuumPhotometryOptions, ContinuumPlan, ContinuumPsfOptions,
-    ContinuumSource, ContinuumSources, ContinuumTransfer, FitsFrame, ForaxxOptions, LinearImage,
-    NarrowbandBalanceOptions, NarrowbandPalette,
+    ContinuumClippingOrigin, ContinuumFitOptions, ContinuumOrigin, ContinuumPhotometryOptions,
+    ContinuumPlan, ContinuumPsfOptions, ContinuumSource, ContinuumSources, ContinuumTransfer,
+    FitsFrame, LinearImage,
 };
 use seiza_stretch::{SampleDomain, StretchConfig, StretchParams, StretchStack};
 use serde::Deserialize;
@@ -252,7 +255,7 @@ fn narrowband(request: &Request, inputs: &[Input]) -> Result<(LinearImage, Value
     let mut balance = request.balance_options;
     balance.has_sii = palette.requires_sii();
     let report = if request.balance {
-        Some(seiza_stacking::balance_narrowband(&mut packed, &balance).map_err(|e| e.to_string())?)
+        Some(seiza_compose::balance_narrowband(&mut packed, &balance).map_err(|e| e.to_string())?)
     } else {
         None
     };
@@ -273,7 +276,7 @@ fn narrowband(request: &Request, inputs: &[Input]) -> Result<(LinearImage, Value
     let ha = plane(0).map_err(|e| e.to_string())?;
     let oiii = plane(1).map_err(|e| e.to_string())?;
     let sii = plane(2).map_err(|e| e.to_string())?;
-    let mut image = seiza_stacking::combine_narrowband(
+    let mut image = seiza_compose::combine_narrowband(
         &ha,
         &oiii,
         palette.requires_sii().then_some(&sii),
@@ -326,7 +329,6 @@ fn continuum(
     }
     let mut sources = Vec::new();
     let mut masks = Vec::new();
-    let mut has_masks = false;
     for (index, input) in inputs.iter().enumerate() {
         require_linear(input)?;
         let mut source = ContinuumSource {
@@ -335,9 +337,9 @@ fn continuum(
             transfer: ContinuumTransfer::Linear,
             saturation: request.saturations.get(index).copied().flatten(),
             clipping_revision: None,
+            clipping_origin: ContinuumClippingOrigin::Producer,
         };
         let mask = if let Some(Some(path)) = request.clipping_masks.get(index) {
-            has_masks = true;
             let loaded = load(path)?;
             if loaded.frame.image.channels != 1
                 || (loaded.frame.image.width, loaded.frame.image.height)
@@ -352,15 +354,17 @@ fn continuum(
                 return Err("Clipping masks must be aligned mono images with exactly 0 (usable) or 1 (clipped).".into());
             }
             source.clipping_revision = Some(loaded.revision);
-            loaded
-                .frame
-                .image
-                .data
-                .iter()
-                .map(|v| u8::from(*v == 1.0))
-                .collect()
+            Some(
+                loaded
+                    .frame
+                    .image
+                    .data
+                    .iter()
+                    .map(|v| u8::from(*v == 1.0))
+                    .collect::<Vec<_>>(),
+            )
         } else {
-            vec![0_u8; input.frame.image.data.len()]
+            None
         };
         masks.push(mask);
         sources.push(source);
@@ -389,26 +393,16 @@ fn continuum(
             psf_matching: request.psf_matching.then(ContinuumPsfOptions::default),
             ..Default::default()
         };
-        let outcome = if has_masks {
-            seiza_stacking::measure_and_fit_continuum_masked(
-                &inputs[0].frame.image,
-                &reference_images,
-                &sources,
-                &masks.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-                &[],
-                &ContinuumFitOptions::default(),
-                &photometry,
-            )
-        } else {
-            seiza_stacking::measure_and_fit_continuum(
-                &inputs[0].frame.image,
-                &reference_images,
-                &sources,
-                &[],
-                &ContinuumFitOptions::default(),
-                &photometry,
-            )
-        }
+        let masks: Vec<_> = masks.iter().map(Option::as_deref).collect();
+        let outcome = seiza_stacking::measure_and_fit_continuum_masked(
+            &inputs[0].frame.image,
+            &reference_images,
+            &sources,
+            &masks,
+            &[],
+            &ContinuumFitOptions::default(),
+            &photometry,
+        )
         .map_err(|e| e.to_string())?;
         return Ok((
             None,
@@ -450,7 +444,7 @@ fn stars(request: &Request, inputs: &[Input]) -> Result<(LinearImage, Value), St
     } else {
         require_linear(&inputs[0])?;
         require_linear(&inputs[1])?;
-        seiza_stacking::stretch_rgb_stars(
+        seiza_compose::stretch_rgb_stars(
             &inputs[0].frame.image,
             &inputs[1].frame.image,
             request.star_amount,
@@ -472,7 +466,7 @@ fn stars(request: &Request, inputs: &[Input]) -> Result<(LinearImage, Value), St
         };
         seiza_stacking::reduce_green_excess(&mut image, request.green_reduction)
             .map_err(|e| e.to_string())?;
-        seiza_stacking::screen_rgb_star_layer(&mut image, &layer, request.star_reduction)
+        seiza_compose::screen_rgb_star_layer(&mut image, &layer, request.star_reduction)
             .map_err(|e| e.to_string())?;
         image
     } else {
