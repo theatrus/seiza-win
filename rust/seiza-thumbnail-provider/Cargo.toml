@@ -16,7 +16,7 @@ seiza-xisf.workspace = true
 [target.'cfg(windows)'.dependencies]
 # windows 0.101 requires Send + Sync COM implementations. The shell providers
 # retain apartment-bound IStream and IUnknown references.
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_System_ApplicationInstallationAndServicing",
@@ -28,4 +28,4 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
-windows-core = "0.62.2"
+windows-core = "0.101.0"
