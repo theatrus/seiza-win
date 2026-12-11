@@ -2808,6 +2808,7 @@ name = "seiza-platform"
 version = "0.1.0"
 dependencies = [
  "seiza",
+ "seiza-compose",
  "seiza-download",
  "seiza-fits",
  "seiza-image-io",

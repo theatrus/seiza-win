@@ -1,8 +1,9 @@
 //! File/workflow adapter only: all photometry, WCS and pixel operations are
 //! implemented by the published Seiza crates, not by the Windows host.
 use crate::{Progress, boundary, directory, progress_json, send};
+use seiza_compose::{ColorCalibrationOptions, ColorCalibrationOutcome, GaiaColors};
 use seiza_fits::{HeaderValue, WriteHeaderCard};
-use seiza_stacking::{ColorCalibrationOptions, ColorCalibrationOutcome, FitsFrame, GaiaColors};
+use seiza_stacking::FitsFrame;
 use serde::Deserialize;
 use serde_json::json;
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -66,7 +67,7 @@ fn calibrate(request: Request) -> Result<serde_json::Value, String> {
     });
     let wcs =
         seiza_image_io::solve_prior_from_headers(supplied.as_ref().unwrap_or(&frame.headers)).wcs;
-    let outcome = seiza_stacking::calibrate_color_image(
+    let outcome = seiza_compose::calibrate_color_image(
         &mut frame.image,
         wcs.as_ref(),
         GaiaColors::CatalogPath(request.catalog.as_deref()),
@@ -216,7 +217,7 @@ mod tests {
             let y = 30. + ((i * 6271) % 940) as f64 + (i % 5) as f64 * 0.17;
             let color = 0.1 + ((i * 37) % 160) as f32 / 100.;
             let g = 9. + ((i * 13) % 40) as f32 / 10.;
-            let delta = f64::from(color - seiza_stacking::SOLAR_BP_RP);
+            let delta = f64::from(color - seiza_compose::SOLAR_BP_RP);
             let ratios = [
                 0.6 * 10f64.powf(0.2 * delta),
                 1.,

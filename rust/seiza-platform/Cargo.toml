@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 seiza.workspace = true
+seiza-compose.workspace = true
 seiza-stacking.workspace = true
 seiza-stretch.workspace = true
 sha2 = "0.11"
