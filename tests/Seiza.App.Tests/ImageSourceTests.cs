@@ -121,6 +121,16 @@ public sealed partial class ImageSourceTests : IDisposable
         Assert.Equal(flat, Assert.Single(routing.Calibration));
         Assert.Contains(routing.Notes, note => note.Contains(Path.GetFileName(panel), StringComparison.Ordinal));
         Assert.Contains(routing.Notes, note => note.Contains(Path.GetFileName(other), StringComparison.Ordinal));
+
+        var additional = await StackInputRouting.RouteAsync([panel], existing: routing.Kind);
+        Assert.Empty(additional.Lights);
+        Assert.Equal(StackInputKind.Exposures, additional.Kind);
+
+        var panels = await StackInputRouting.RouteAsync([panel]);
+        var more = await StackInputRouting.RouteAsync([raw, flat], existing: panels.Kind);
+        Assert.Empty(more.Lights);
+        Assert.Empty(more.Calibration);
+        Assert.Equal(StackInputKind.Panels, more.Kind);
     }
 
     [Fact]

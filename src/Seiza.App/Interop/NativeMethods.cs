@@ -6,6 +6,17 @@ internal static partial class NativeMethods
 {
     private const string LibraryName = "seiza_cabi";
 
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    internal struct MemoryStatusEx
+    {
+        [FieldOffset(0)] internal uint Length;
+        [FieldOffset(16)] internal ulong AvailablePhysical;
+        [FieldOffset(32)] internal ulong AvailablePageFile;
+    }
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial int GlobalMemoryStatusEx(ref MemoryStatusEx status);
+
     [LibraryImport(LibraryName, EntryPoint = "seiza_core_version")]
     internal static partial nint GetCoreVersion();
 

@@ -134,6 +134,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         {
             StackInputRoutingResult routed = await StackInputRouting.RouteAsync(_sourcePaths, _routingCancellation.Token);
             if (_closed) return;
+            _inputKind = routed.Kind;
             _initializing = true;
             _frames = routed.Lights.Select(p => new StackFrameChoice(p, ImageStackFrameLabel.DisplayName(p, _browserRoot))).ToArray();
             FrameList.ItemsSource = _frames;
@@ -405,7 +406,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         OutputCountText.Text = outputCount == 0 ? "Planned outputs: none" :
             $"Planned outputs: {outputCount} FITS {(outputCount == 1 ? "file" : "files")}";
         SplitOutputPanel.Visibility = SplitsOutput ? Visibility.Visible : Visibility.Collapsed;
-        BuildReferenceControls();
+        // The provisional file order can differ from the routed mosaic anchor.
+        if (!_routing) BuildReferenceControls();
         UpdateOptionsAndValidation();
     }
 
@@ -509,6 +511,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     {
         bool expanded = SelectedTag(CanvasModePicker) == "Expanded";
         MosaicOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        CanvasLimitBox.Visibility = AutoCanvasLimitToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         CanvasModeHelpText.Text = expanded
             ? "Combine overlapping fields into a larger image."
             : "Align exposures to a reference frame.";
@@ -642,7 +645,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         UseGpu = _useGpuSetting(),
         GpuMemoryMib = _gpuMemorySetting(),
         CanvasMode = SelectedTag(CanvasModePicker) == "Expanded" ? StackCanvasMode.Expanded : StackCanvasMode.Reference,
-        MaximumCanvasMegasamples = CheckedInt(CanvasLimitBox.Value),
+        MaximumCanvasMegasamples = AutoCanvasLimitToggle.IsOn ? null : CheckedInt(CanvasLimitBox.Value),
         RegistrationModel = SelectedTag(RegistrationModelPicker) switch
         {
             "Affine" => StackRegistrationModel.Affine,

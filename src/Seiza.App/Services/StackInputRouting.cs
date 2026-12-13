@@ -3,10 +3,16 @@ using Seiza.App.Models;
 
 namespace Seiza.App.Services;
 
-internal sealed record StackInputRoutingResult(string[] Lights, string[] Calibration, string[] Notes, IReadOnlyDictionary<string, string?> Filters);
+internal enum StackInputKind { Empty, Exposures, Panels }
+internal sealed record StackInputRoutingResult(string[] Lights, string[] Calibration, string[] Notes,
+    IReadOnlyDictionary<string, string?> Filters, StackInputKind Kind);
 internal static class StackInputRouting
 {
-    public static async Task<StackInputRoutingResult> RouteAsync(IEnumerable<string> paths, CancellationToken token = default)
+    public static Task<StackInputRoutingResult> RouteAsync(IEnumerable<string> paths, CancellationToken token = default) =>
+        RouteAsync(paths, StackInputKind.Empty, token);
+
+    public static async Task<StackInputRoutingResult> RouteAsync(IEnumerable<string> paths, StackInputKind existing,
+        CancellationToken token = default)
     {
         var lights = new List<string>();
         var masterLights = new List<string>();
@@ -20,8 +26,10 @@ internal static class StackInputRouting
             {
                 CalibrationFrameProbe probe = await CalibrationService.ProbeAsync(path, token).ConfigureAwait(false);
                 filters[path] = probe.Signature.Filter;
-                if (probe.Role is "bias" or "dark" or "dark-flat" or "flat") calibration.Add(path);
-                else if (probe.IsMaster && probe.Role == CalibrationFrameRoles.Light) masterLights.Add(path);
+                if (probe.IsMaster && probe.Role == CalibrationFrameRoles.Light) masterLights.Add(path);
+                else if (existing == StackInputKind.Panels)
+                    notes.Add($"Set aside {Path.GetFileName(path)}: this stack contains prestacked panels.");
+                else if (probe.Role is "bias" or "dark" or "dark-flat" or "flat") calibration.Add(path);
                 else if (probe.IsMaster) notes.Add($"Set aside {Path.GetFileName(path)}: other master image.");
                 else
                 {
@@ -33,8 +41,11 @@ internal static class StackInputRouting
             catch (Exception e) { notes.Add($"Set aside {Path.GetFileName(path)}: {e.Message}"); }
         }
         // A recursive scan can include earlier integrations alongside their source exposures.
-        if (lights.Count == 0 && calibration.Count == 0)
+        StackInputKind kind = existing;
+        if (lights.Count > 0 || calibration.Count > 0) kind = StackInputKind.Exposures;
+        if (kind != StackInputKind.Exposures && masterLights.Count > 0)
         {
+            kind = StackInputKind.Panels;
             SelectAnchor(masterLights, token);
             lights = masterLights;
         }
@@ -43,7 +54,7 @@ internal static class StackInputRouting
             foreach (string path in masterLights)
                 notes.Add($"Set aside {Path.GetFileName(path)}: import prestacked panels separately from lights and calibration files.");
         }
-        return new(lights.ToArray(), calibration.ToArray(), notes.ToArray(), filters);
+        return new(lights.ToArray(), calibration.ToArray(), notes.ToArray(), filters, kind);
     }
 
     // The first panel anchors the projection. Starting near the field center limits

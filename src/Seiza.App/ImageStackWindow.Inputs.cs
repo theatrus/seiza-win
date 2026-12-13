@@ -8,6 +8,7 @@ namespace Seiza.App;
 public sealed partial class ImageStackWindow
 {
     private DropDownButton _addLightFrames = null!;
+    private StackInputKind _inputKind;
 
     private void SetImportNotes(string message, bool expand = false)
     {
@@ -36,9 +37,10 @@ public sealed partial class ImageStackWindow
             string[] notes = imported.Notes;
             string[] existing = _frames.Select(frame => frame.Path).Concat(_providedCalibration).ToArray();
             string[] added = paths.Except(existing, StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            StackInputRoutingResult routed = await StackInputRouting.RouteAsync(added, cancellation.Token);
+            StackInputRoutingResult routed = await StackInputRouting.RouteAsync(added, _inputKind, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             if (_closed) return;
+            _inputKind = routed.Kind;
             _sourcePaths = _sourcePaths.Concat(paths).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var messages = new List<string>(notes.Concat(routed.Notes));
             int duplicates = paths.Length - added.Length;

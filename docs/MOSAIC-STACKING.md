@@ -39,8 +39,8 @@ session. Both preferences persist immediately and across app restarts.
 2. On **Stack**, choose **Stacking mode → Expanded mosaic**. Automatic calibration
    matching starts for mixed collections. No sky-panel analysis or review approval
    is required when calibration is complete.
-3. Choose **Stack…**, then an output file or folder. The canvas memory ceiling is
-   under **Processing → Registration and memory limits** if you need to change it.
+3. Choose **Stack…**, then an output file or folder. Seiza determines the canvas
+   dimensions from the registered panels and sets a memory limit automatically.
 
 Each output registers its selected lights onto one expanding canvas. Inputs can
 come from different folders, and panels can connect through other panels. No
@@ -113,6 +113,12 @@ solver. They illustrate grouping/selection, not independently captured exposures
 
 ## Choosing a canvas
 
+Import prestacked **Master Light** panels together in a separate stack. If the
+same folder contains raw lights or calibration files, Seiza sets the integrations
+aside to avoid counting the same exposures twice. When all panels have sky
+coordinates, Seiza suggests a central panel as the reference. You can choose
+another reference, especially if you add panels in several batches.
+
 Open **Stack** and choose **Stacking mode** at the top:
 
 - **Fixed reference frame** keeps the existing reference-sized grid and 60%
@@ -135,10 +141,14 @@ Planning/lens notes appear in the completion summary,
 including lights that did not join the plan. Per-light rejections are still
 reported. An output requires at least two accepted lights.
 
-**Maximum canvas** counts pixels times channels, not only pixels: an RGB canvas
-uses three samples per pixel. Native processing can peak near 40 bytes per
-sample, so the default 256-million-sample ceiling permits about 10 GB of working
-memory. Lower it for machines with less available RAM. Planning can be
+**Automatic canvas memory limit** checks available RAM and remaining commit
+capacity before each mosaic. It budgets 75% of the smaller amount at an
+estimated 40 bytes per sample, up to 1,024 million samples. A monochrome
+pixel uses one sample and an RGB pixel uses three. The planner allocates
+the canvas to fit the aligned panels. If memory is tight, close other apps
+and retry. To specify a ceiling yourself, turn off the automatic limit under
+**Processing → Registration and memory limits** and set **Maximum canvas**.
+Planning can be
 cancelled; the core checks cancellation between reading lights. An individual
 read/registration is synchronous and cannot be interrupted mid-operation.
 
