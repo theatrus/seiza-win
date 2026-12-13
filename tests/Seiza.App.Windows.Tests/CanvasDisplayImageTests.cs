@@ -24,6 +24,8 @@ public sealed class CanvasDisplayImageTests
     }
 
     [Theory]
+    [InlineData(4096, 2048, 3895, 2031, 201, 17, false)]
+    [InlineData(4096, 2048, 3895, 2031, 201, 17, true)]
     [InlineData(20001, 17, 3992, 0, 201, 17, false)]
     [InlineData(20001, 17, 19800, 0, 201, 17, false)]
     [InlineData(17, 20003, 0, 3992, 17, 201, false)]
