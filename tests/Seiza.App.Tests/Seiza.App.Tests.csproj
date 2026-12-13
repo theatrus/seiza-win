@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\Seiza.App\Services\StretchPreviewScheduler.cs" Link="Services/StretchPreviewScheduler.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\AiProcessingService.cs" Link="Services/AiProcessingService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ImageRenderService.cs" Link="Services/ImageRenderService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\RestorationService.cs" Link="Services/RestorationService.cs" />

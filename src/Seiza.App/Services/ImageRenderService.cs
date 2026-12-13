@@ -19,13 +19,18 @@ internal static class ImageRenderService
         {
             cancellationToken.ThrowIfCancellationRequested();
             string sourcePath = path;
-            processing = ColorWorkflowService.ProcessingFor(path, processing ?? ColorWorkflowService.InitialProcessingFor(path));
-            if (processing.Ai is { } ai)
+            // SeizaCore resolves color policy on the worker. Only AI changes
+            // the render path, so only it also needs the original file's policy.
+            if (processing?.Ai is { } ai)
+            {
+                processing = await Task.Run(() => ColorWorkflowService.ProcessingFor(sourcePath, processing),
+                    cancellationToken).ConfigureAwait(false);
                 path = await AiProcessingService.PrepareAsync(path, ai, region, progress, cancellationToken).ConfigureAwait(false);
+            }
             RenderedImageData rendered = await Task.Run(() =>
-                SeizaCore.Render(path, maxDimension, processing));
+                SeizaCore.Render(path, maxDimension, processing), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return processing.Ai is null ? rendered : rendered with
+            return processing?.Ai is null ? rendered : rendered with
             { Metadata = rendered.Metadata with { Format = Path.GetExtension(sourcePath).Equals(".xisf", StringComparison.OrdinalIgnoreCase) ? "XISF" : "FITS" } };
         }
         finally

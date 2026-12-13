@@ -17,6 +17,7 @@ public sealed class PreviewLatencyTests(ITestOutputHelper output)
         if (string.IsNullOrEmpty(path)) return;
 
         var settings = FitsImageProcessingConfiguration.Default.Clone(interactivePreview: true);
+        var scheduler = new StretchPreviewScheduler();
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         for (int i = 0; i <= 30; i++)
         {
@@ -29,8 +30,7 @@ public sealed class PreviewLatencyTests(ITestOutputHelper output)
                 wait = clock.Elapsed.TotalMilliseconds;
                 image = await ImageRenderService.RenderAsync(path, settings, 2048, cancellationToken: token);
             }
-            await Task.Delay(140);
-            await Render(CancellationToken.None);
+            await scheduler.ScheduleAsync(expensive: false, Render);
             clock.Stop();
             Assert.NotNull(image);
             digest.AppendData(image.Bgra);
