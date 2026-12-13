@@ -2,9 +2,13 @@ namespace Seiza.App.Models;
 
 public enum CatalogSetupPreset : uint
 {
-    StandardBlind = 0,
-    DeepestBlind = 1,
-    All = 2,
+    GaiaDr4 = 0,
+    GaiaDr4G17 = 6,
+    GaiaDr4Solver = 7,
+    GaiaDr4SolverG20 = 8,
+    GaiaDr3Standard = 5,
+    GaiaDr3Deep = 1,
+    GaiaDr3All = 2,
 }
 
 public sealed class CatalogSetupProgress

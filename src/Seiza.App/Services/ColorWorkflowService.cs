@@ -8,7 +8,7 @@ namespace Seiza.App.Services;
 
 internal sealed record ColorWorkflowRequest(string? Red, string? Green, string? Blue,
     string? Luminance, string? Rgb, string Output, bool Aligned, bool Calibrate, string? Catalog, bool Solve = false);
-internal sealed record ColorWorkflowResult(string? Output, string Message, bool Calibrated);
+internal sealed record ColorWorkflowResult(string? Output, string Message, bool Calibrated, bool OfferCatalogSettings = false);
 
 internal static partial class ColorWorkflowService
 {
@@ -91,7 +91,19 @@ internal static partial class ColorWorkflowService
                     string json = calibrationRequest.ToJsonString();
                     using JsonDocument outcome = JsonDocument.Parse(ReadPlatform(CalibrateFile(json, out nint error), error));
                     if (outcome.RootElement.GetProperty("status").GetString() != "calibrated")
-                        return new ColorWorkflowResult(null, "Calibration skipped: " + outcome.RootElement.GetProperty("detail").GetString() + ". No output was changed.", false);
+                    {
+                        string? reason = outcome.RootElement.GetProperty("reason").GetString();
+                        string detail = (outcome.RootElement.GetProperty("detail").GetString() ?? string.Empty).Trim().TrimEnd('.');
+                        detail = detail.Length == 0 ? "The color fit could not run" : char.ToUpperInvariant(detail[0]) + detail[1..];
+                        string guidance = reason switch
+                        {
+                            "too_few_stars" or "no_stars" => " If you are using Gaia DR4 G≤13, try the full Gaia DR4 All-sky G≤17 set in Catalog Settings.",
+                            "no_catalog" => " Install a full Gaia DR4 set in Catalog Settings, or download legacy Gaia DR3 photometry here.",
+                            _ => string.Empty,
+                        };
+                        return new ColorWorkflowResult(null, $"Calibration skipped. {detail}. No output was changed.{guidance}",
+                            false, OfferCatalogSettings: guidance.Length > 0);
+                    }
                     JsonElement fit = outcome.RootElement.GetProperty("calibration");
                     string gains = string.Join(", ", fit.GetProperty("gains").EnumerateArray().Select(value => value.GetDouble().ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
                     message = $"Gaia calibration succeeded: {fit.GetProperty("stars_measured").GetInt32()} stars measured; RGB gains {gains}. Linear output saved; display stretches preserve the calibrated balance.";

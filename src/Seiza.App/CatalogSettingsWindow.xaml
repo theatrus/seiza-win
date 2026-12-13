@@ -306,11 +306,19 @@
                                     Style="{StaticResource AccentButtonStyle}" />
                             </Grid>
 
+                            <TextBlock Text="For a custom location, choose a separate folder for each catalog set to keep its star catalog and blind index together." TextWrapping="Wrap" />
+
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Parallax video distances" FontWeight="SemiBold" />
-                                <TextBlock Text="Download only stellar distances, object distances, and the matching object catalog. Plate-solving catalogs are installed separately above." TextWrapping="Wrap" />
+                                <TextBlock Text="Download stellar and object distances for Parallax. Seiza keeps deeper stellar distances already installed." TextWrapping="Wrap" />
                                 <Button Click="InstallParallax_Click" Content="Download offline distances" IsEnabled="{x:Bind ViewModel.CanStartSetup, Mode=OneWay}" />
                             </StackPanel>
+                            <InfoBar
+                                x:Name="SetupErrorInfoBar"
+                                IsClosable="True"
+                                Message="{x:Bind ViewModel.SetupErrorMessage, Mode=OneWay}"
+                                Severity="Error"
+                                Title="Catalog setup stopped" />
                             <StackPanel x:Name="ProgressPanel" Spacing="8">
                                 <ProgressBar
                                     IsIndeterminate="{x:Bind ViewModel.IsProgressIndeterminate, Mode=OneWay}"

@@ -797,7 +797,15 @@ internal sealed class ParallaxSession : INotifyPropertyChanged, IDisposable
         finally { if (!retained) video?.Dispose(); }
     }
 
-    public async Task DownloadCatalogsAsync() => await _catalogs.StartParallaxSetupAsync();
+    public async Task DownloadCatalogsAsync()
+    {
+        if (!_catalogs.CanStartSetup) return;
+        Error = null;
+        await _catalogs.StartParallaxSetupAsync();
+        if (_closed) return;
+        Error = _catalogs.SetupErrorMessage;
+        Notify();
+    }
     private void RefreshDocumentSolution()
     {
         if (_closed || IsBusy) return;

@@ -7,6 +7,7 @@ namespace Seiza.App.ViewModels;
 public partial class ImageBrowserItemViewModel(string path, string? browserRoot = null) : ObservableObject
 {
     private Task? _thumbnailLoadTask;
+    private string? _thumbnailKey;
 
     public string Path { get; } = path;
 
@@ -31,7 +32,7 @@ public partial class ImageBrowserItemViewModel(string path, string? browserRoot 
     [ObservableProperty]
     public partial bool Failed { get; private set; }
 
-    public async Task EnsureLoadedAsync(CancellationToken cancellationToken = default)
+    public async Task EnsureLoadedAsync(bool recheckSource = false, CancellationToken cancellationToken = default)
     {
         // Regrouping keeps this VM but cancels its old prefetch. A fresh caller
         // must wait for that load to unwind and retry, not mistake it for a
@@ -45,16 +46,24 @@ public partial class ImageBrowserItemViewModel(string path, string? browserRoot 
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) { return; }
-        if (Thumbnail is not null || Failed) return;
+        if (!recheckSource && (Thumbnail is not null || Failed)) return;
 
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _thumbnailLoadTask = completion.Task;
-        IsLoading = true;
         try
         {
-            byte[]? png = await ThumbnailCacheService.GetAsync(Path, cancellationToken);
+            // Only the selected item rechecks a loaded thumbnail. Avoid
+            // stat calls on the UI thread or for every prefetched neighbour.
+            string key = await Task.Run(() => ThumbnailCacheService.CreateKey(Path), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_thumbnailKey == key && (Thumbnail is not null || Failed)) return;
+            Thumbnail = null;
+            Failed = false;
+            IsLoading = true;
+            byte[]? png = await ThumbnailCacheService.GetAsync(Path, key, cancellationToken);
             if (png is null)
             {
+                _thumbnailKey = key;
                 Failed = true;
                 return;
             }
@@ -63,8 +72,10 @@ public partial class ImageBrowserItemViewModel(string path, string? browserRoot 
             {
                 var image = new BitmapImage();
                 await image.SetSourceAsync(stream);
+                cancellationToken.ThrowIfCancellationRequested();
                 Thumbnail = image;
             }, cancellationToken);
+            _thumbnailKey = key;
         }
         catch (OperationCanceledException)
         {

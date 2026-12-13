@@ -1,13 +1,13 @@
 //! Windows-only adapter for a focused parallax download. The upstream C preset
-//! currently offers distances only as part of Everything; transfer, cache,
-//! hashing and atomic installation still come from seiza-download.
+//! uses full catalog sets for combined installation. Downloads, cache,
+//! hashing and atomic installation come from seiza-download.
 use seiza::catalog::{ObjectDistances, StarDistanceCatalog};
 mod color;
 mod color_tools;
 mod sky_overlap;
 use seiza::objects::ObjectCatalog;
 use seiza_download::{
-    CachePolicy, CatalogBundle, CatalogManager, CatalogSet, Dataset, DownloadEvent,
+    CachePolicy, CatalogArtifact, CatalogBundle, CatalogManager, CatalogSet, Dataset, DownloadEvent,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -288,6 +288,99 @@ where
     }
 }
 
+fn matching_object_distances(objects: &Path, distances: &Path) -> Result<(), String> {
+    let objects = ObjectCatalog::open(objects).map_err(|error| error.to_string())?;
+    ObjectDistances::open(distances, &objects)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+async fn install_verified_distances(
+    bundle: &CatalogBundle,
+    directory: &Path,
+    report: impl Fn(DownloadEvent),
+) -> Result<(), String> {
+    use seiza_download::bundle::{Installed, hardlink_or_copy, replace_file, verify_file};
+
+    let find = |dataset: Dataset| -> Result<&CatalogArtifact, String> {
+        bundle
+            .artifacts()
+            .find(|artifact| artifact.name == dataset.file_name())
+            .ok_or_else(|| format!("Missing {} in the distance bundle.", dataset.file_name()))
+    };
+    let stars = find(Dataset::StarDistances)?;
+    let objects = find(Dataset::Objects)?;
+    let distances = find(Dataset::ObjectDistances)?;
+    let incoming_depth = StarDistanceCatalog::open(&stars.path)
+        .map_err(|error| format!("Could not read the downloaded stellar distances: {error}"))?
+        .max_mag();
+    let installed_stars = directory.join(&stars.name);
+    let has_deeper_stars = || {
+        StarDistanceCatalog::open(&installed_stars)
+            .is_ok_and(|catalog| catalog.max_mag() > incoming_depth)
+    };
+    let mut selected = Vec::new();
+    if !has_deeper_stars() {
+        selected.push(stars);
+    }
+
+    // Prefer the user's installed objects when the new distances already
+    // match. Validate the published pair before either file is staged.
+    let installed_objects = directory.join(&objects.name);
+    let object_result = if matching_object_distances(&installed_objects, &distances.path).is_ok() {
+        selected.push(distances);
+        Ok(())
+    } else {
+        matching_object_distances(&objects.path, &distances.path).map(|()| {
+            selected.extend([objects, distances]);
+        })
+    };
+
+    if !selected.is_empty() {
+        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        let staging = tempfile::Builder::new()
+            .prefix(".seiza-distances-")
+            .tempdir_in(directory)
+            .map_err(|error| error.to_string())?;
+        for artifact in &selected {
+            let path = staging.path().join(&artifact.name);
+            report(DownloadEvent::Installing {
+                name: artifact.name.clone(),
+                path: directory.join(&artifact.name),
+            });
+            if hardlink_or_copy(&artifact.path, &path)
+                .await
+                .map_err(|error| error.to_string())?
+                == Installed::Copied
+            {
+                verify_file(&path, artifact.bytes, &artifact.sha256, &artifact.name)
+                    .await
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        for artifact in selected {
+            let target = directory.join(&artifact.name);
+            // Another setup may have supplied a deeper table during staging.
+            if artifact.name == stars.name && has_deeper_stars() {
+                continue;
+            }
+            if artifact.name == distances.name {
+                matching_object_distances(&installed_objects, &distances.path)?;
+            }
+            replace_file(&staging.path().join(&artifact.name), &target)
+                .await
+                .map_err(|error| error.to_string())?;
+            report(DownloadEvent::InstallComplete {
+                name: artifact.name.clone(),
+                path: target,
+            });
+        }
+    }
+    object_result.map_err(|_| {
+        "Stellar distances are ready. The Seiza mirror's object distances do not match its object catalog. Existing object files were kept. Try again after the mirror is updated.".into()
+    })
+}
+
 fn install(directory: &Path, callback: Progress, context: usize) -> Result<(), String> {
     let manager = CatalogManager::builder()
         .policy(CachePolicy::ForceRefresh)
@@ -305,20 +398,17 @@ fn install(directory: &Path, callback: Progress, context: usize) -> Result<(), S
         })
         .await?;
         let completed = AtomicUsize::new(0);
-        bundle
-            .materialize_with(directory, |event| {
-                if matches!(event, DownloadEvent::InstallComplete { .. }) {
-                    completed.fetch_add(1, Ordering::Relaxed);
-                }
-                send(
-                    callback,
-                    context,
-                    progress_json(event, completed.load(Ordering::Relaxed)),
-                );
-            })
-            .await
-            .map_err(|error| error.to_string())?;
-        Ok::<_, String>(())
+        install_verified_distances(&bundle, directory, |event| {
+            if matches!(event, DownloadEvent::InstallComplete { .. }) {
+                completed.fetch_add(1, Ordering::Relaxed);
+            }
+            send(
+                callback,
+                context,
+                progress_json(event, completed.load(Ordering::Relaxed)),
+            );
+        })
+        .await
     })?;
     send(
         callback,
@@ -705,28 +795,64 @@ mod tests {
 
     impl OfflineFixture {
         fn new() -> Self {
+            Self::with_payloads(&[])
+        }
+
+        fn with_payloads(payloads: &[(&str, Vec<u8>)]) -> Self {
             let directory = tempfile::tempdir().unwrap();
-            let files: Vec<_> = seiza_download::REQUIRED_BUNDLE_FILES
-                .iter()
-                .copied()
-                .chain(["star-distances.bin", "object-distances.bin"])
-                .map(|name| {
-                    let body = name.as_bytes();
-                    let hash = seiza_download::bundle::sha256_hex(body);
-                    // Fixture population follows the pinned downloader's v4 layout.
-                    // Production eviction uses only paths returned by its public API.
-                    let path = directory.path().join("objects").join(&hash).join(name);
-                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                    std::fs::write(path, body).unwrap();
-                    json!({"name": name, "bytes": body.len(), "sha256": hash,
-                        "key": format!("artifacts/{hash}/{name}")})
-                })
-                .collect();
+            let files: Vec<_> = [
+                "blind-gaia13.idx",
+                "blind-gaia17.idx",
+                "gaia-dr4.bin",
+                "gaia-dr4-g13.bin",
+                "minor-bodies.bin",
+                "object-distances.bin",
+                "objects.bin",
+                "star-distances.bin",
+                "star-distances-g13.bin",
+                "stars-gaia.bin",
+                "stars-gaia.pm.bin",
+                "stars-gaia13.bin",
+                "stars-gaia13.pm.bin",
+                "stars-lite-tycho2.bin",
+                "stars-lite-tycho2.ids.bin",
+                "transients.bin",
+            ]
+            .into_iter()
+            .map(|name| {
+                // V6 hosts G13 distances under a separate key and caches
+                // them under the logical install name.
+                let cache_name = if name == "star-distances-g13.bin" {
+                    "star-distances.bin"
+                } else {
+                    name
+                };
+                let default_body = if name == "star-distances.bin" {
+                    b"g17 star-distances.bin".as_slice()
+                } else {
+                    cache_name.as_bytes()
+                };
+                let body = payloads
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map_or(default_body, |(_, bytes)| bytes.as_slice());
+                let hash = seiza_download::bundle::sha256_hex(body);
+                let path = directory
+                    .path()
+                    .join("objects")
+                    .join(&hash)
+                    .join(cache_name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, body).unwrap();
+                json!({"name": name, "bytes": body.len(), "sha256": hash,
+                    "key": format!("artifacts/{hash}/{name}")})
+            })
+            .collect();
             let manifests = directory.path().join("manifests");
             std::fs::create_dir(&manifests).unwrap();
             std::fs::write(
-                manifests.join("catalog-bundle-v4.json"),
-                serde_json::to_vec(&json!({"version": "catalog-bundle-v4-test", "files": files}))
+                manifests.join("catalog-bundle-v6.json"),
+                serde_json::to_vec(&json!({"version": "catalog-bundle-v6-test", "files": files}))
                     .unwrap(),
             )
             .unwrap();
@@ -745,6 +871,80 @@ mod tests {
             .build()
             .unwrap()
             .block_on(future);
+    }
+
+    fn downloadable_distances(matching: bool) -> OfflineFixture {
+        let source = tempfile::tempdir().unwrap();
+        write_object_pair(source.path());
+        if !matching {
+            seiza::catalog::ObjectDistancesBuilder::new("other object catalog", [0; 32])
+                .write_to(&source.path().join("object-distances.bin"))
+                .unwrap();
+        }
+        seiza::catalog::StarDistanceCatalogBuilder::new(16, 2016.0, 13.0, "mirror")
+            .write_to(&source.path().join("star-distances-g13.bin"))
+            .unwrap();
+        OfflineFixture::with_payloads(
+            &[
+                "objects.bin",
+                "object-distances.bin",
+                "star-distances-g13.bin",
+            ]
+            .map(|name| (name, std::fs::read(source.path().join(name)).unwrap())),
+        )
+    }
+
+    #[test]
+    fn standalone_download_preserves_deeper_stars_and_rejects_a_mismatched_pair() {
+        run_async(async {
+            let fixture = downloadable_distances(false);
+            let bundle = verified_bundle(&fixture.manager, |_| {}).await.unwrap();
+            let output = tempfile::tempdir().unwrap();
+            write_object_pair(output.path());
+            let star_path = output.path().join("star-distances.bin");
+            seiza::catalog::StarDistanceCatalogBuilder::new(16, 2016.0, 17.0, "installed")
+                .write_to(&star_path)
+                .unwrap();
+            let before = ["star-distances.bin", "objects.bin", "object-distances.bin"]
+                .map(|name| std::fs::read(output.path().join(name)).unwrap());
+
+            let error = install_verified_distances(&bundle, output.path(), |_| {})
+                .await
+                .unwrap_err();
+            assert!(error.contains("mirror's object distances do not match"));
+            let after = ["star-distances.bin", "objects.bin", "object-distances.bin"]
+                .map(|name| std::fs::read(output.path().join(name)).unwrap());
+            assert_eq!(before, after);
+
+            let fresh = tempfile::tempdir().unwrap();
+            assert!(
+                install_verified_distances(&bundle, fresh.path(), |_| {})
+                    .await
+                    .is_err()
+            );
+            assert_eq!(status(Some(fresh.path()))["stars"]["maxMagnitude"], 13.0);
+            assert!(!fresh.path().join("objects.bin").exists());
+            assert!(!fresh.path().join("object-distances.bin").exists());
+        });
+    }
+
+    #[test]
+    fn standalone_download_installs_a_matching_pair_alongside_the_deeper_table() {
+        run_async(async {
+            let fixture = downloadable_distances(true);
+            let bundle = verified_bundle(&fixture.manager, |_| {}).await.unwrap();
+            let output = tempfile::tempdir().unwrap();
+            seiza::catalog::StarDistanceCatalogBuilder::new(16, 2016.0, 17.0, "installed")
+                .write_to(&output.path().join("star-distances.bin"))
+                .unwrap();
+
+            install_verified_distances(&bundle, output.path(), |_| {})
+                .await
+                .unwrap();
+            let installed = status(Some(output.path()));
+            assert_eq!(installed["stars"]["maxMagnitude"], 17.0);
+            assert_eq!(installed["objects"]["available"], true);
+        });
     }
 
     #[test]
