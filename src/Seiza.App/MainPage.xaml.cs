@@ -1431,7 +1431,7 @@ public sealed partial class MainPage : Page, IDisposable
             : CanvasImageInterpolation.NearestNeighbor;
         _bitmap.Draw(args.DrawingSession, destination, interpolation);
         DrawProcessingRegion(args.DrawingSession);
-        _overlayScene.Draw(args.DrawingSession, _overlayOptions, _scale, _scale, _offset);
+        _overlayScene.Draw(args.DrawingSession, _overlayOptions, _scale, _scale, _offset, sender.Size);
     }
 
     private void ImageCanvas_SizeChanged(object sender, SizeChangedEventArgs e)

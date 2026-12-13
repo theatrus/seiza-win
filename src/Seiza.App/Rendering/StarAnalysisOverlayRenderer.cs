@@ -328,11 +328,7 @@ internal sealed class StarAnalysisOverlayRenderer
         }
 
         float targetFontSize = MathF.Max(9 * transform.AverageAbsoluteScale, 0.1f);
-        using CanvasTextFormat labelFormat = new()
-        {
-            FontFamily = "Segoe UI",
-            FontSize = targetFontSize,
-        };
+        using var labelFormat = OverlayLabel.CreateFormat(targetFontSize);
         int labelsDrawn = 0;
         foreach (StarAnalysisStar star in _selectedStars)
         {
@@ -365,7 +361,7 @@ internal sealed class StarAnalysisOverlayRenderer
             Vector2 position = center + new Vector2(
                 radii.X + MathF.Max(3 * transform.AverageAbsoluteScale, 2),
                 -(targetFontSize * 0.55f));
-            DrawLabel(drawingSession, label, position, MeasuredStarColor, labelFormat);
+            OverlayLabel.Draw(drawingSession, label, position, MeasuredStarColor, LabelShadowColor, labelFormat);
             labelsDrawn++;
         }
     }
@@ -551,26 +547,6 @@ internal sealed class StarAnalysisOverlayRenderer
             drawingSession.DrawText(label, shadowBounds, LabelShadowColor, format);
         }
         drawingSession.DrawText(label, textBounds, color, format);
-    }
-
-    private static void DrawLabel(
-        CanvasDrawingSession drawingSession,
-        string label,
-        Vector2 position,
-        Color color,
-        CanvasTextFormat format)
-    {
-        ReadOnlySpan<Vector2> shadowOffsets =
-        [
-            new(-1, -1), new(0, -1), new(1, -1),
-            new(-1, 0), new(1, 0),
-            new(-1, 1), new(0, 1), new(1, 1),
-        ];
-        foreach (Vector2 shadowOffset in shadowOffsets)
-        {
-            drawingSession.DrawText(label, position + shadowOffset, LabelShadowColor, format);
-        }
-        drawingSession.DrawText(label, position, color, format);
     }
 
     private static void DrawCenteredLabel(
