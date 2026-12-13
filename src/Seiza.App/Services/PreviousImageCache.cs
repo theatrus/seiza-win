@@ -58,7 +58,7 @@ internal sealed partial class PreviousImageCache
             Entry? old = slot.Value;
             if (old is null) return null;
             _frames.Remove(slot);
-            _bytes -= old.Image.Bgra.LongLength;
+            _bytes -= old.Image.Pixels.Length;
             slot.Value = null;
             return old;
         }
@@ -70,11 +70,11 @@ internal sealed partial class PreviousImageCache
                 Remove(slot);
                 // A non-navigation commit clears only this document.
                 if (budget is not long limit) return;
-                if (entry is not null && entry.Image.Bgra.LongLength <= limit)
+                if (entry is not null && entry.Image.Pixels.Length <= limit)
                 {
                     slot.Value = entry;
                     _frames.AddLast(slot);
-                    _bytes += entry.Image.Bgra.LongLength;
+                    _bytes += entry.Image.Pixels.Length;
                 }
                 TrimLocked(limit);
             }

@@ -52,8 +52,8 @@ internal static unsafe class SeizaCore
         nint handle = image.DangerousGetHandle();
         int width = checked((int)NativeMethods.GetRenderedImageWidth(handle));
         int height = checked((int)NativeMethods.GetRenderedImageHeight(handle));
-        int expectedLength = checked(width * height * 4);
-        int byteLength = checked((int)NativeMethods.GetRenderedImageBgraLength(handle));
+        long expectedLength = checked((long)width * height * 4);
+        long byteLength = checked((long)NativeMethods.GetRenderedImageBgraLength(handle));
         nint pixelPointer = NativeMethods.GetRenderedImageBgra(handle);
         nint metadataPointer = NativeMethods.GetRenderedImageMetadataJson(handle);
 
@@ -63,8 +63,13 @@ internal static unsafe class SeizaCore
             throw new SeizaCoreException("The Seiza native core returned an invalid image.");
         }
 
-        byte[] bgra = GC.AllocateUninitializedArray<byte>(byteLength);
-        Marshal.Copy(pixelPointer, bgra, 0, byteLength);
+        int blockSize = byteLength <= Array.MaxLength ? (int)byteLength : 64 * 1024 * 1024;
+        DisplayPixels bgra = new(byteLength, blockSize, (offset, size) =>
+        {
+            byte[] block = GC.AllocateUninitializedArray<byte>(size);
+            Marshal.Copy(pixelPointer + checked((nint)offset), block, 0, size);
+            return block;
+        });
 
         string metadataJson = Marshal.PtrToStringUTF8(metadataPointer)
             ?? throw new SeizaCoreException("The Seiza native core returned invalid metadata.");
