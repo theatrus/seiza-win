@@ -1,5 +1,6 @@
 using System.Numerics;
 using Microsoft.Graphics.Canvas;
+using Windows.Foundation;
 
 namespace Seiza.App.Rendering;
 
@@ -52,7 +53,8 @@ internal sealed class OverlayScene
         OverlayOptions options,
         float scaleX,
         float scaleY,
-        Vector2 offset)
+        Vector2 offset,
+        Size? viewport = null)
     {
         ArgumentNullException.ThrowIfNull(drawingSession);
         ArgumentNullException.ThrowIfNull(options);
@@ -62,7 +64,7 @@ internal sealed class OverlayScene
         // before plate-solve annotations so it cannot wash out their labels,
         // then put measured-star markers above both layers.
         StarAnalysisOverlay?.DrawSensorTilt(drawingSession, options, transform);
-        SolveOverlay?.Draw(drawingSession, options, scaleX, scaleY, offset);
+        SolveOverlay?.Draw(drawingSession, options, scaleX, scaleY, offset, viewport);
         StarAnalysisOverlay?.DrawMeasuredStars(drawingSession, options, transform);
         // The compact diagnostic is intentionally last so its outline and
         // values remain legible over every other viewport and export layer.
