@@ -638,6 +638,8 @@ public sealed partial class FitsStretchWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetName(slider, title);
+        slider.AddHandler(UIElement.PointerReleasedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _previews.FinishDrag()), true);
         Grid.SetColumn(slider, 1);
 
         var number = new NumberBox

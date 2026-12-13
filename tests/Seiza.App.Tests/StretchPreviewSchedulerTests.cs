@@ -5,6 +5,31 @@ namespace Seiza.App.Tests;
 
 public sealed class StretchPreviewSchedulerTests
 {
+    [Theory]
+    [InlineData(15, 16, 0)]
+    [InlineData(40, 16, 40)]
+    [InlineData(15, 4, 45)]
+    [InlineData(40, 2, 60)]
+    [InlineData(1200, 2, 75)]
+    public void RestTracksRenderCostAndIsBounded(int renderMs, int processors, int expected) =>
+        Assert.Equal(expected, StretchPreviewScheduler.RestMilliseconds(renderMs, processors));
+
+    [Fact]
+    public async Task ReleaseDuringRenderFlushesOnlyLatestEdit()
+    {
+        var scheduler = new StretchPreviewScheduler();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seen = new List<int>();
+        Task first = scheduler.ScheduleAsync(false, _ => release.Task);
+        await scheduler.ScheduleAsync(false, _ => { seen.Add(1); return Task.CompletedTask; });
+        await scheduler.ScheduleAsync(false, _ => { seen.Add(2); return Task.CompletedTask; });
+        scheduler.FinishDrag();
+        Assert.Empty(seen);
+        release.SetResult();
+        await first;
+        Assert.Equal([2], seen);
+    }
+
     [Fact]
     public async Task DragStartsImmediatelyAndRendersOnlyLatestPendingEdit()
     {
