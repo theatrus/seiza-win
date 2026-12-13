@@ -706,27 +706,55 @@ mod tests {
     impl OfflineFixture {
         fn new() -> Self {
             let directory = tempfile::tempdir().unwrap();
-            let files: Vec<_> = seiza_download::REQUIRED_BUNDLE_FILES
-                .iter()
-                .copied()
-                .chain(["star-distances.bin", "object-distances.bin"])
-                .map(|name| {
-                    let body = name.as_bytes();
-                    let hash = seiza_download::bundle::sha256_hex(body);
-                    // Fixture population follows the pinned downloader's v4 layout.
-                    // Production eviction uses only paths returned by its public API.
-                    let path = directory.path().join("objects").join(&hash).join(name);
-                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                    std::fs::write(path, body).unwrap();
-                    json!({"name": name, "bytes": body.len(), "sha256": hash,
-                        "key": format!("artifacts/{hash}/{name}")})
-                })
-                .collect();
+            let files: Vec<_> = [
+                "blind-gaia13.idx",
+                "blind-gaia17.idx",
+                "gaia-dr4.bin",
+                "gaia-dr4-g13.bin",
+                "minor-bodies.bin",
+                "object-distances.bin",
+                "objects.bin",
+                "star-distances.bin",
+                "star-distances-g13.bin",
+                "stars-gaia.bin",
+                "stars-gaia.pm.bin",
+                "stars-gaia13.bin",
+                "stars-gaia13.pm.bin",
+                "stars-lite-tycho2.bin",
+                "stars-lite-tycho2.ids.bin",
+                "transients.bin",
+            ]
+            .into_iter()
+            .map(|name| {
+                // V6 hosts G13 distances under a separate key and caches
+                // them under the logical install name.
+                let cache_name = if name == "star-distances-g13.bin" {
+                    "star-distances.bin"
+                } else {
+                    name
+                };
+                let body = if name == "star-distances.bin" {
+                    b"g17 star-distances.bin".as_slice()
+                } else {
+                    cache_name.as_bytes()
+                };
+                let hash = seiza_download::bundle::sha256_hex(body);
+                let path = directory
+                    .path()
+                    .join("objects")
+                    .join(&hash)
+                    .join(cache_name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, body).unwrap();
+                json!({"name": name, "bytes": body.len(), "sha256": hash,
+                    "key": format!("artifacts/{hash}/{name}")})
+            })
+            .collect();
             let manifests = directory.path().join("manifests");
             std::fs::create_dir(&manifests).unwrap();
             std::fs::write(
-                manifests.join("catalog-bundle-v4.json"),
-                serde_json::to_vec(&json!({"version": "catalog-bundle-v4-test", "files": files}))
+                manifests.join("catalog-bundle-v6.json"),
+                serde_json::to_vec(&json!({"version": "catalog-bundle-v6-test", "files": files}))
                     .unwrap(),
             )
             .unwrap();
