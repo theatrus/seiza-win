@@ -23,6 +23,28 @@ public sealed class CanvasDisplayImageTests
             new(0, 1, .5, .5, .1), new Dictionary<string, System.Text.Json.JsonElement>()));
     }
 
+    [Fact]
+    public async Task LargeMosaicDisplaysLastPixel()
+    {
+        const int width = 21790, height = 29265, size = 1024 * 1024;
+        byte[] shared = new byte[size];
+        DisplayPixels pixels = new((long)width * height * 4, size, (_, count) =>
+        {
+            if (count == size) return shared;
+            var tail = new byte[count];
+            tail[^4] = 117;
+            tail[^1] = 255;
+            return tail;
+        });
+        using var device = new CanvasDevice();
+        using var tiled = await CanvasDisplayImage.CreateAsync(device,
+            new RenderedImageData(pixels, width, height, Image(1, 1).Metadata));
+        using var target = new CanvasRenderTarget(device, 1, 1, 96);
+        using (var drawing = target.CreateDrawingSession())
+            tiled.Draw(drawing, new Rect(1 - width, 1 - height, width, height), CanvasImageInterpolation.NearestNeighbor);
+        Assert.Equal(117, target.GetPixelBytes()[0]);
+    }
+
     [Theory]
     [InlineData(4096, 2048, 3895, 2031, 201, 17, false)]
     [InlineData(4096, 2048, 3895, 2031, 201, 17, true)]
