@@ -419,7 +419,7 @@ public sealed partial class MainPage : Page, IDisposable
         if (!args.InRecycleQueue && args.Item is ImageBrowserItemViewModel item)
         {
             CancellationToken cancellationToken = _thumbnailCancellation?.Token ?? default;
-            await item.EnsureLoadedAsync(cancellationToken);
+            await item.EnsureLoadedAsync(cancellationToken: cancellationToken);
         }
     }
 
@@ -1755,10 +1755,11 @@ public sealed partial class MainPage : Page, IDisposable
             // Snapshot instances before awaiting: regrouping and rescanning may
             // replace/reorder the flat collection while a thumbnail is decoded.
             ImageBrowserItemViewModel[] items = indexes.Select(index => BrowserItems[index]).ToArray();
+            ImageBrowserItemViewModel? selected = items.FirstOrDefault();
             foreach (ImageBrowserItemViewModel item in items)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                await item.EnsureLoadedAsync(cancellation.Token);
+                await item.EnsureLoadedAsync(recheckSource: ReferenceEquals(item, selected), cancellationToken: cancellation.Token);
             }
         }
         catch (OperationCanceledException)

@@ -38,6 +38,7 @@ public sealed partial class CatalogSettingsWindow : Window
         StackingGpuMemoryBox.IsEnabled = UseStackingGpuToggle.IsOn;
         RefreshRcAstroPath();
         UpdateVisualState();
+        SetupErrorInfoBar.IsOpen = !string.IsNullOrWhiteSpace(ViewModel.SetupErrorMessage);
         _initializing = false;
     }
 
@@ -164,8 +165,21 @@ public sealed partial class CatalogSettingsWindow : Window
     private async void CheckForUpdates_Click(object sender, RoutedEventArgs e) =>
         await App.Updates.CheckForUpdatesAsync(ContentRoot, userInitiated: true);
 
-    private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+    private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
         UpdateVisualState();
+        if (e.PropertyName == nameof(ViewModel.SetupErrorMessage))
+        {
+            SetupErrorInfoBar.IsOpen = !string.IsNullOrWhiteSpace(ViewModel.SetupErrorMessage);
+            if (SetupErrorInfoBar.IsOpen)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (SetupErrorInfoBar.IsOpen) SetupErrorInfoBar.StartBringIntoView();
+                });
+            }
+        }
+    }
 
     private void UpdateVisualState()
     {

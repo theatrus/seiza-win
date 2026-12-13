@@ -82,6 +82,9 @@ public partial class CatalogSettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial string? ErrorMessage { get; set; }
 
+    [ObservableProperty]
+    public partial string? SetupErrorMessage { get; set; }
+
     private CatalogSettingsViewModel()
     {
         SelectedPreset = Presets[0];
@@ -188,6 +191,7 @@ public partial class CatalogSettingsViewModel : ObservableObject
 
             CatalogSettingsStore.SaveCatalogDirectory(path);
             _configuredDirectory = path;
+            SetupErrorMessage = null;
             NotifyDirectoryChanged();
             await RefreshAsync();
         }
@@ -208,6 +212,7 @@ public partial class CatalogSettingsViewModel : ObservableObject
         {
             CatalogSettingsStore.SaveCatalogDirectory(null);
             _configuredDirectory = null;
+            SetupErrorMessage = null;
             NotifyDirectoryChanged();
             await RefreshAsync();
         }
@@ -233,6 +238,7 @@ public partial class CatalogSettingsViewModel : ObservableObject
         IsRunning = true;
         HasProgress = true;
         ErrorMessage = null;
+        SetupErrorMessage = null;
         SetupMessage = "Preparing catalog setup…";
         SetupDetail = "This can continue while the Settings window is closed.";
         ProgressPercent = 0;
@@ -246,16 +252,18 @@ public partial class CatalogSettingsViewModel : ObservableObject
                 else SeizaCore.SetupCatalog(directory, preset, QueueProgress);
             });
             SetupMessage = "Catalog setup complete.";
-            SetupDetail = "All selected files were downloaded and SHA-256 verified.";
+            SetupDetail = parallax ? "Offline distance catalogs are ready." :
+                "All selected files were downloaded and SHA-256 verified.";
             ProgressPercent = 100;
             IsProgressIndeterminate = false;
             await RefreshAsync();
         }
         catch (Exception exception)
         {
-            ErrorMessage = DescribeException(exception);
+            SetupErrorMessage = DescribeException(exception);
             SetupMessage = "Catalog setup stopped.";
-            SetupDetail = "No unverified catalog file was installed.";
+            SetupDetail = string.Empty;
+            HasProgress = false;
         }
         finally
         {

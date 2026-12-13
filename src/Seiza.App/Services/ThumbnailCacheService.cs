@@ -28,9 +28,9 @@ internal static class ThumbnailCacheService
 
     public static async Task<byte[]?> GetAsync(
         string path,
+        string key,
         CancellationToken cancellationToken = default)
     {
-        string key = CreateKey(path);
         if (TryGetMemory(key, out byte[]? cached))
         {
             return cached;
@@ -118,7 +118,7 @@ internal static class ThumbnailCacheService
         }
     }
 
-    private static string CreateKey(string path)
+    internal static string CreateKey(string path)
     {
         var file = new FileInfo(path);
         string signature = string.Join(
