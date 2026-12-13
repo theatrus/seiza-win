@@ -71,6 +71,69 @@ public sealed partial class ImageSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task PrestackedXisfPanelsRouteAsLightsWithoutBecomingCalibrationTargets()
+    {
+        const string metadata = "<FITSKeyword name=\"IMAGETYP\" value=\"'Master Light'\"/>" +
+            "<FITSKeyword name=\"FILTER\" value=\"'HA'\"/>";
+        string[] panels = [Xisf(false, metadata), Xisf(true, metadata)];
+        var routing = await StackInputRouting.RouteAsync(panels);
+
+        Assert.Equal(panels, routing.Lights);
+        Assert.Empty(routing.Calibration);
+        Assert.Empty(routing.Notes);
+        foreach (string panel in panels)
+        {
+            Assert.Equal("HA", routing.Filters[panel]);
+            var probe = await CalibrationService.ProbeAsync(panel);
+            Assert.True(probe.IsMaster);
+            Assert.False(CalibrationLightEligibility.IsEligible(probe));
+        }
+    }
+
+    [Fact]
+    public async Task SolvedMasterLightsStartAtTheFieldCenterAcrossRightAscensionZero()
+    {
+        string Panel(int ra) => Xisf(false,
+            "<FITSKeyword name=\"IMAGETYP\" value=\"'Master Light'\"/>" +
+            "<FITSKeyword name=\"CTYPE1\" value=\"'RA---TAN'\"/>" +
+            "<FITSKeyword name=\"CTYPE2\" value=\"'DEC--TAN'\"/>" +
+            $"<FITSKeyword name=\"CRVAL1\" value=\"{ra}\"/>" +
+            "<FITSKeyword name=\"CRVAL2\" value=\"-5.0\"/>");
+        string west = Panel(355), east = Panel(4), center = Panel(0);
+        var routing = await StackInputRouting.RouteAsync([west, east, center]);
+        Assert.Equal(new[] { center, west, east }, routing.Lights);
+
+        string unsolved = Xisf(false, "<FITSKeyword name=\"IMAGETYP\" value=\"'Master Light'\"/>");
+        string[] mixed = [west, east, center, unsolved];
+        Assert.Equal(mixed, (await StackInputRouting.RouteAsync(mixed)).Lights);
+    }
+
+    [Fact]
+    public async Task MixedImportKeepsRawLightsSeparateFromPriorIntegrations()
+    {
+        string panel = Xisf(false, "<FITSKeyword name=\"IMAGETYP\" value=\"'Master Light'\"/>");
+        string raw = Xisf(false, "<FITSKeyword name=\"IMAGETYP\" value=\"'Light Frame'\"/>");
+        string flat = Xisf(false, "<FITSKeyword name=\"IMAGETYP\" value=\"'Master Flat'\"/>");
+        string other = Xisf(false, "<FITSKeyword name=\"IMAGETYP\" value=\"'Master'\"/>");
+        var routing = await StackInputRouting.RouteAsync([panel, raw, flat, other]);
+
+        Assert.Equal(raw, Assert.Single(routing.Lights));
+        Assert.Equal(flat, Assert.Single(routing.Calibration));
+        Assert.Contains(routing.Notes, note => note.Contains(Path.GetFileName(panel), StringComparison.Ordinal));
+        Assert.Contains(routing.Notes, note => note.Contains(Path.GetFileName(other), StringComparison.Ordinal));
+
+        var additional = await StackInputRouting.RouteAsync([panel], existing: routing.Kind);
+        Assert.Empty(additional.Lights);
+        Assert.Equal(StackInputKind.Exposures, additional.Kind);
+
+        var panels = await StackInputRouting.RouteAsync([panel]);
+        var more = await StackInputRouting.RouteAsync([raw, flat], existing: panels.Kind);
+        Assert.Empty(more.Lights);
+        Assert.Empty(more.Calibration);
+        Assert.Equal(StackInputKind.Panels, more.Kind);
+    }
+
+    [Fact]
     public void NormalizedXisfWindowsPreserveStoredUnitsOrUseRequestedScaleAndCarryPixInsightWcs()
     {
         string Vector(string id, string dimensions, params double[] values) =>

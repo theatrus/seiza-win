@@ -37,7 +37,8 @@ internal sealed class ImageStackOptions
     internal bool TraceGpu { get; set; }
     // Host-side planning policy, not part of the native StackOptions JSON.
     public StackCanvasMode CanvasMode { get; set; }
-    public int MaximumCanvasMegasamples { get; set; } = 256;
+    // Null lets each expanded job budget its canvas when planning starts.
+    public int? MaximumCanvasMegasamples { get; set; }
     public StackNormalizationMode Normalization { get; set; } = StackNormalizationMode.Global;
     public int LocalTileSize { get; set; } = 256;
     public StackRejectionMode Rejection { get; set; } = StackRejectionMode.DeltaSigma;

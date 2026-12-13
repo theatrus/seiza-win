@@ -35,6 +35,24 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
     public StackAlignmentReferenceSelection? ReferenceSelection { get; }
     public string? CanvasNote { get; private init; }
 
+    internal static int AutomaticCanvasLimit(ulong availableBytes)
+    {
+        // Reserve a quarter for the OS, other applications and non-canvas buffers.
+        const ulong bytesPerMillionSamples = 40_000_000;
+        ulong limit = (availableBytes - availableBytes / 4) / bytesPerMillionSamples;
+        if (limit == 0)
+            throw new SeizaCoreException("Too little memory is available to plan a mosaic. Free memory and try again.");
+        return (int)Math.Min(limit, 1024UL);
+    }
+
+    private static int CurrentCanvasLimit()
+    {
+        var status = new NativeMethods.MemoryStatusEx { Length = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
+        if (!OperatingSystem.IsWindows() || NativeMethods.GlobalMemoryStatusEx(ref status) == 0)
+            throw new SeizaCoreException("Could not check available memory. Set a manual canvas limit under Registration and memory limits.");
+        return AutomaticCanvasLimit(Math.Min(status.AvailablePhysical, status.AvailablePageFile));
+    }
+
     /// <summary>Plans a mosaic from all selected lights; no light is integrated implicitly.</summary>
     public static Task<ImageStackSession> OpenExpandedAsync(IReadOnlyList<string> paths, ImageStackOptions options,
         ImageStackCalibration calibration, CancellationToken cancellationToken = default) =>
@@ -55,7 +73,7 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
             throw new ArgumentException("Mosaic lights must be distinct.", nameof(paths));
         string configurationJson = options.ToJson();
         string pathsJson = JsonSerializer.Serialize(fullPaths, SeizaJsonSerializerContext.Default.StringArray);
-        nuint limit = checked((nuint)options.MaximumCanvasMegasamples);
+        int? manualLimit = options.MaximumCanvasMegasamples;
         NativeCalibration masters = NativeCalibration.From(calibration);
         string? sessionsJson = plan is null ? null : JsonSerializer.Serialize(plan.Review.FileSessions, LibraryJsonContext.Default.LibraryFileSessionArray);
         string? assignmentsJson = plan is null ? null : JsonSerializer.Serialize(fullPaths.Select(p => plan.Assignments[plan.Index(p)]).ToArray(), LibraryJsonContext.Default.Int32Array);
@@ -63,6 +81,7 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             StackingCoreCapabilities.Current.RequireExpandedCanvas();
+            nuint limit = checked((nuint)(manualLimit ?? CurrentCanvasLimit()));
             using var signal = new SafeCancelSignalHandle(NativeMethods.CreateCancelSignal());
             if (signal.IsInvalid) throw new SeizaCoreException("Could not create the mosaic cancellation signal.");
             using var registration = cancellationToken.UnsafeRegister(
