@@ -156,7 +156,7 @@ status/setup or an explicitly requested solve.
 | Choose and persist a custom catalog directory | Available | **Complete** | Full-trust WinUI folder picker persists the path in `%LOCALAPPDATA%\Seiza\settings.json`. |
 | Per-component status | Available | **Complete** | Star catalog, blind index, objects, transients, and minor bodies are reported independently. |
 | Separate solve-ready and overlay-ready status | Available | **Complete** | Native readiness cards distinguish the two capabilities. |
-| Setup presets | Available | **Complete** | Standard blind (recommended) and Deepest blind both include deep-sky objects, transients, and minor bodies by default; All adds every published star catalog and index. |
+| Setup presets | Available | **Complete** | Gaia DR4 G≤13 is recommended. Both apps offer deeper DR4 and legacy DR3 presets. |
 | Download and install | Available | **Complete** | Shared Rust owns manifest, cache, download, and atomic install behavior. |
 | Verify or repair an existing install | Available | **Complete** | Retrying reuses files only after their size and digest are verified. |
 | Structured setup progress | Available | **Complete** | Preparing, manifest, downloading, verifying, installing, and complete are surfaced. |
@@ -166,9 +166,8 @@ status/setup or an explicitly requested solve.
 | Solve error links to Catalog Settings | Available | **Complete** | A catalog-readiness failure opens the existing download/repair UI directly. |
 | Catalog bundle update discovery and selective datasets | Planned | **Deferred** | Track after first-release catalog parity. |
 
-The shared upstream C ABI includes `seiza_catalog_status_json`,
-`seiza_catalog_setup`, the three preset values, and the progress callback
-contract while retaining Windows BGRA render output.
+The shared upstream C ABI provides `seiza_catalog_status_json`,
+`seiza_catalog_setup`, and the progress callback for all native catalog presets.
 
 ## Image-quality analysis
 

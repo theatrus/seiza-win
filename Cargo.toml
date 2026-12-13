@@ -8,12 +8,12 @@ members = [
 
 # Published Seiza dependencies are pinned together for the Windows app.
 [workspace.dependencies]
-seiza = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
-seiza-cabi = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
-seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
-seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
-seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
-seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
-seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
-seiza-download = { git = "https://github.com/theatrus/seiza", rev = "20910764b3ff10c2499cf57f0f660c2fb26e79cc" }
+seiza = "=0.72.0"
+seiza-cabi = "=0.72.0"
+seiza-compose = "=0.16.0"
+seiza-stacking = "=0.80.0"
+seiza-fits = "=0.15.0"
+seiza-xisf = "=0.16.0"
+seiza-image-io = "=0.20.0"
+seiza-stretch = "=0.9.0"
+seiza-download = "=0.16.0"

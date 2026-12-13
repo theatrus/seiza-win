@@ -871,8 +871,10 @@ Other preview highlights still apply:
 ## Catalogs and distance data
 
 Download, verify, repair, and relocate Seiza catalogs from the native Settings
-window. The recommended preset includes deep-sky objects, transients, and
-solar-system bodies as well as solving data.
+window. **Gaia DR4 (recommended)** covers G≤13 plate solving, color calibration,
+offline stellar distances, and sky annotations. Deeper DR4 sets and the previous
+DR3 sets are also available. Use the default location or a separate custom
+folder for each set.
 
 For parallax video, **Download Offline Distances** installs stellar distances,
 object distances, and the object catalog. Solving catalogs are a separate
