@@ -23,17 +23,33 @@ public partial class CatalogSettingsViewModel : ObservableObject
     public IReadOnlyList<CatalogPresetOption> Presets { get; } =
     [
         new(
-            CatalogSetupPreset.StandardBlind,
-            "Standard (recommended)",
-            "G≤17 stars, blind index, deep-sky objects, transients, and solar-system bodies."),
+            CatalogSetupPreset.GaiaDr4,
+            "Gaia DR4 (recommended)",
+            "All-sky G≤13 plate solving, color calibration, offline stellar distances, and sky annotations."),
         new(
-            CatalogSetupPreset.DeepestBlind,
-            "Deep",
-            "G≤20 stars and blind index, with the same complete overlay catalogs."),
+            CatalogSetupPreset.GaiaDr4G17,
+            "Gaia DR4 All-sky G≤17",
+            "Deeper all-sky solving, color calibration, offline stellar distances, and sky annotations."),
         new(
-            CatalogSetupPreset.All,
-            "Everything",
-            "All published Seiza star catalogs and indexes, plus every overlay catalog."),
+            CatalogSetupPreset.GaiaDr4Solver,
+            "Gaia DR4 Solver G≤17",
+            "Plate solving with G≤16 patterns and G≤17 verification, plus sky annotations."),
+        new(
+            CatalogSetupPreset.GaiaDr4SolverG20,
+            "Gaia DR4 Solver G≤20",
+            "Uses the Gaia DR4 G≤16 pattern index with a deeper G≤20 verification catalog and sky annotations."),
+        new(
+            CatalogSetupPreset.GaiaDr3Standard,
+            "Gaia DR3 Solver G≤17",
+            "The previous Gaia DR3 solver and sky annotations for existing workflows."),
+        new(
+            CatalogSetupPreset.GaiaDr3Deep,
+            "Gaia DR3 Solver G≤20",
+            "The deeper Gaia DR3 verification catalog, with the same pattern index and sky annotations."),
+        new(
+            CatalogSetupPreset.GaiaDr3All,
+            "Gaia DR3 Complete",
+            "The complete legacy Gaia DR3 set, including its solver, photometry, XP spectra, and distance catalogs."),
     ];
 
     [ObservableProperty]

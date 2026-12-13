@@ -51,46 +51,57 @@ $packages = foreach ($package in $metadata.SelectNodes('/root/packages/item')) {
         manifest_path = $package.SelectSingleNode('manifest_path').InnerText
     }
 }
+$registrySource = 'registry+https://github.com/rust-lang/crates.io-index'
+$previewSourcePattern = '^git\+https://github\.com/theatrus/seiza\?rev=([0-9a-f]{40})#\1$'
 $nativePackages = @(
     $packages | Where-Object {
         $_.name -eq "seiza-cabi" -and
-        $_.source -like "registry+*"
+        ($_.source -eq $registrySource -or $_.source -match $previewSourcePattern)
     }
 )
 if ($nativePackages.Count -ne 1) {
-    throw "Expected exactly one registry seiza-cabi package, found $($nativePackages.Count)."
+    throw "Expected exactly one supported seiza-cabi package, found $($nativePackages.Count)."
 }
 
 $nativePackage = $nativePackages[0]
+$isPreviewSource = $nativePackage.source -match $previewSourcePattern
+if ($isPreviewSource -and $env:GITHUB_REF_TYPE -eq 'tag') {
+    throw "Tagged releases must use the published Seiza crates."
+}
 $stackingPackages = @(
     $packages | Where-Object {
         $_.name -eq "seiza-stacking" -and
-        $_.source -like "registry+*"
+        $_.source -eq $nativePackage.source
     }
 )
 if ($stackingPackages.Count -ne 1) {
-    throw "Expected exactly one registry seiza-stacking package, found $($stackingPackages.Count)."
+    throw "Expected exactly one seiza-stacking package from the native source, found $($stackingPackages.Count)."
 }
 $stackingPackage = $stackingPackages[0]
 $parallaxPackages = @(
     $packages | Where-Object {
         $_.name -eq "seiza-parallax" -and
-        $_.source -like "registry+*"
+        $_.source -eq $nativePackage.source
     }
 )
 if ($parallaxPackages.Count -ne 1) {
-    throw "Expected exactly one registry seiza-parallax package, found $($parallaxPackages.Count)."
+    throw "Expected exactly one seiza-parallax package from the native source, found $($parallaxPackages.Count)."
 }
 $parallaxPackage = $parallaxPackages[0]
-$vcsInfoPath = Join-Path (Split-Path -Parent $nativePackage.manifest_path) ".cargo_vcs_info.json"
-if (-not (Test-Path -LiteralPath $vcsInfoPath)) {
-    throw "The published seiza-cabi package does not contain Cargo VCS metadata."
+if ($isPreviewSource) {
+    $resolvedRevision = [regex]::Match($nativePackage.source, $previewSourcePattern).Groups[1].Value
 }
+else {
+    $vcsInfoPath = Join-Path (Split-Path -Parent $nativePackage.manifest_path) ".cargo_vcs_info.json"
+    if (-not (Test-Path -LiteralPath $vcsInfoPath)) {
+        throw "The published seiza-cabi package does not contain Cargo VCS metadata."
+    }
 
-$vcsInfo = Get-Content -LiteralPath $vcsInfoPath -Raw | ConvertFrom-Json
-$resolvedRevision = [string]$vcsInfo.git.sha1
-if ($resolvedRevision -notmatch '^[0-9a-f]{40}$') {
-    throw "Could not read the Seiza source commit from '$vcsInfoPath'."
+    $vcsInfo = Get-Content -LiteralPath $vcsInfoPath -Raw | ConvertFrom-Json
+    $resolvedRevision = [string]$vcsInfo.git.sha1
+    if ($resolvedRevision -notmatch '^[0-9a-f]{40}$') {
+        throw "Could not read the Seiza source commit from '$vcsInfoPath'."
+    }
 }
 
 $cargoAction = if ($Test) { "test" } else { "build" }
@@ -98,39 +109,37 @@ $releaseFlag = if ($Configuration -eq "Release") { " --release" } else { "" }
 $nativePackageSpec = "seiza-cabi@$($nativePackage.version)"
 $workspaceNativeBuildCommand = "cargo build --package $nativePackageSpec --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
 if ($Test) {
-    # Stage the published C ABI and its sibling fixtures outside the registry cache.
-    $calibrationPackages = @($packages | Where-Object {
-        $_.name -eq "seiza-calibration" -and $_.source -like "registry+*"
-    })
-    if ($calibrationPackages.Count -ne 1) {
-        throw "Expected exactly one published calibration package for native test fixtures."
+    # A Git checkout already contains the sibling test fixtures. Registry
+    # archives stage the exact released fixtures before testing the C ABI.
+    $nativeTestManifest = $nativePackage.manifest_path
+    if (-not $isPreviewSource) {
+        $calibrationPackages = @($packages | Where-Object {
+            $_.name -eq "seiza-calibration" -and $_.source -like "registry+*"
+        })
+        if ($calibrationPackages.Count -ne 1) {
+            throw "Expected exactly one published calibration package for native test fixtures."
+        }
+        $modelPackages = @($packages | Where-Object {
+            $_.name -eq "seiza-model" -and $_.source -like "registry+*"
+        })
+        if ($modelPackages.Count -ne 1) {
+            throw "Expected exactly one published model package for native test fixtures."
+        }
+        . (Join-Path $PSScriptRoot "native-test-manifest.ps1")
+        $nativeTestManifest = Get-SeizaNativeTestManifest `
+            -NativeManifest $nativePackage.manifest_path `
+            -CalibrationManifest $calibrationPackages[0].manifest_path `
+            -ModelManifest $modelPackages[0].manifest_path `
+            -TargetDirectory $targetDirectory `
+            -SourceRevision $resolvedRevision
+        Write-Host "Testing published C ABI using $nativeTestManifest"
     }
-    $modelPackages = @($packages | Where-Object {
-        $_.name -eq "seiza-model" -and $_.source -like "registry+*"
-    })
-    if ($modelPackages.Count -ne 1) {
-        throw "Expected exactly one published model package for native test fixtures."
-    }
-    . (Join-Path $PSScriptRoot "native-test-manifest.ps1")
-    $nativeTestManifest = Get-SeizaNativeTestManifest `
-        -NativeManifest $nativePackage.manifest_path `
-        -CalibrationManifest $calibrationPackages[0].manifest_path `
-        -ModelManifest $modelPackages[0].manifest_path `
-        -TargetDirectory $targetDirectory `
-        -SourceRevision $resolvedRevision
-    Write-Host "Testing published C ABI using $nativeTestManifest"
-    # Cargo cannot run a dependency package's dev-targets from the consuming
-    # workspace, so exercise the published crate's own locked test suite, then
-    # exercise the exact stacking leaf selected by the application lock. The
-    # C ABI archive can predate a compatible stacking patch and retain the
-    # earlier leaf in its packaged lockfile. Finally build the shipped DLL from
-    # the application's locked dependency graph.
     $nativeTestCommand = "cargo test --manifest-path `"$nativeTestManifest`" --package seiza-cabi --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
     $stackingTestCommand = "cargo test --manifest-path `"$($stackingPackage.manifest_path)`" --package seiza-stacking --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
     $cargoCommand = "$nativeTestCommand && $stackingTestCommand && $workspaceNativeBuildCommand"
 }
 else {
-    # Select the registry dependency from this workspace so the application
+    # Select the dependency from this workspace so the application
     # lockfile, rather than the crate archive's release-time lockfile, controls
     # compatible transitive patches such as seiza-calibration bug fixes.
     $cargoCommand = $workspaceNativeBuildCommand

@@ -306,6 +306,8 @@
                                     Style="{StaticResource AccentButtonStyle}" />
                             </Grid>
 
+                            <TextBlock Text="For a custom location, choose a separate folder for each catalog set to keep its star catalog and blind index together." TextWrapping="Wrap" />
+
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Parallax video distances" FontWeight="SemiBold" />
                                 <TextBlock Text="Download only stellar distances, object distances, and the matching object catalog. Plate-solving catalogs are installed separately above." TextWrapping="Wrap" />

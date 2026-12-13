@@ -1,6 +1,6 @@
 //! Windows-only adapter for a focused parallax download. The upstream C preset
-//! currently offers distances only as part of Everything; transfer, cache,
-//! hashing and atomic installation still come from seiza-download.
+//! uses full catalog sets for combined installation. Downloads, cache,
+//! hashing and atomic installation come from seiza-download.
 use seiza::catalog::{ObjectDistances, StarDistanceCatalog};
 mod color;
 mod color_tools;
