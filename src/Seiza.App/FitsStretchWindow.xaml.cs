@@ -41,7 +41,7 @@ public sealed partial class FitsStretchWindow : Window
     private FitsBackgroundConfiguration? _background;
     private FitsBackgroundConfiguration _retainedBackground;
     private FitsDeconvolutionConfiguration? _deconvolution;
-    private CancellationTokenSource? _previewCancellation;
+    private readonly StretchPreviewScheduler _previews = new();
     private int _selectedStageIndex;
     private int _previewGeneration;
     private bool _isUpdating;
@@ -638,6 +638,8 @@ public sealed partial class FitsStretchWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetName(slider, title);
+        slider.AddHandler(UIElement.PointerReleasedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _previews.FinishDrag()), true);
         Grid.SetColumn(slider, 1);
 
         var number = new NumberBox
@@ -897,18 +899,15 @@ public sealed partial class FitsStretchWindow : Window
 
     private void SchedulePreview()
     {
-        CancelPreview();
-        CancellationTokenSource cancellation = new();
-        _previewCancellation = cancellation;
         int generation = ++_previewGeneration;
-        _ = RunPreviewAsync(generation, cancellation.Token);
+        bool expensive = _background is not null || _deconvolution is not null || _ai is not null;
+        _ = _previews.ScheduleAsync(expensive, token => RunPreviewAsync(generation, token));
     }
 
     private async Task RunPreviewAsync(int generation, CancellationToken cancellationToken)
     {
         try
         {
-            await Task.Delay(140, cancellationToken);
             if (PreviewRequested is null)
             {
                 return;
@@ -951,9 +950,7 @@ public sealed partial class FitsStretchWindow : Window
     private void CancelPreview()
     {
         _previewGeneration++;
-        _previewCancellation?.Cancel();
-        _previewCancellation?.Dispose();
-        _previewCancellation = null;
+        _previews.Cancel();
         SetPreviewStatus(false, string.Empty);
     }
 
