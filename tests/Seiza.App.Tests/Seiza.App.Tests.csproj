@@ -13,6 +13,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\Seiza.App\Services\AiProcessingService.cs" Link="Services/AiProcessingService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ImageRenderService.cs" Link="Services/ImageRenderService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\ImageRenderGate.cs" Link="Services/ImageRenderGate.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\RestorationService.cs" Link="Services/RestorationService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\RestorationRuntime.cs" Link="Services/RestorationRuntime.cs" />
     <Compile Include="..\..\src\Seiza.App\Interop\NativeMethods.Restoration.cs" Link="Interop/NativeMethods.Restoration.cs" />
