@@ -4,7 +4,7 @@ namespace Seiza.App.Services;
 
 internal static class ImageRenderService
 {
-    private static readonly SemaphoreSlim RenderGate = new(1, 1);
+    private static readonly ImageRenderGate RenderGate = new();
 
     public static async Task<RenderedImageData> RenderAsync(
         string path,
@@ -12,9 +12,10 @@ internal static class ImageRenderService
         uint maxDimension = 0,
         ProcessingRegion? region = null,
         IProgress<RestorationProgress>? progress = null,
+        bool thumbnail = false,
         CancellationToken cancellationToken = default)
     {
-        await RenderGate.WaitAsync(cancellationToken);
+        await RenderGate.WaitAsync(cancellationToken, thumbnail);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();

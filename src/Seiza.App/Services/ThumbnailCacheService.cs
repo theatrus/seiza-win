@@ -80,7 +80,7 @@ internal static class ThumbnailCacheService
         {
             Models.RenderedImageData rendered = await ImageRenderService.RenderAsync(
                 path,
-                maxDimension: MaximumDimension);
+                maxDimension: MaximumDimension, thumbnail: true);
             using var encoded = new InMemoryRandomAccessStream();
             BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, encoded);
             encoder.SetPixelData(
