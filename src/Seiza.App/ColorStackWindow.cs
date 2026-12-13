@@ -47,7 +47,7 @@ public sealed class ColorStackWindow : Window, IDisposable
         };
         _mode.SelectedIndex = initialRgb is null ? 0 : 1;
         _rgb.Text = initialRgb ?? string.Empty;
-        _inputs.Children.Add(new TextBlock { Text = "Use a shared alignment reference for channel stacks. Matching dimensions alone do not imply alignment. Gaia is intended for broadband RGB, not narrowband palettes. Solving uses your installed solve catalogs; The full Gaia DR4 sets in Catalog Settings include color calibration data. Gaia DR3 requires its separate offline photometry catalog. If solving is off, a valid WCS must already be in the input headers.", TextWrapping = TextWrapping.Wrap });
+        _inputs.Children.Add(new TextBlock { Text = "Use a shared alignment reference for channel stacks. Matching dimensions alone do not imply alignment. Use Gaia calibration for broadband RGB. Solving uses your installed solve catalogs. The full Gaia DR4 sets in Catalog Settings include color calibration data. Gaia DR3 requires its separate offline photometry catalog. If solving is off, a valid WCS must already be in the input headers.", TextWrapping = TextWrapping.Wrap });
         _inputs.Children.Add(_calibrate); _inputs.Children.Add(_solve); _inputs.Children.Add(_install); _inputs.Children.Add(_run);
         _inputs.Children.Add(new TextBlock { Text = "Calibrated results stay linear. On reopening, Seiza uses linked RGB (or luminance-preserving) display stretches, including exports, to keep the calibrated balance.", TextWrapping = TextWrapping.Wrap });
         _calibrate.Checked += (_, _) => _solve.IsEnabled = true;
