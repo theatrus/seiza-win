@@ -19,7 +19,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, IMAGE_BITMAP, MSG, MoveWindow, STM_SETIMAGE, SendMessageW,
     WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_VISIBLE,
 };
-use windows::core::{BOOL, Error, GUID, IUnknown, Interface, PCWSTR, Ref, Result, implement, w};
+use windows::core::{
+    AgileReference, BOOL, Error, GUID, IUnknown, Interface, PCWSTR, Ref, Result, implement, w,
+};
 
 use crate::com_server::{DllReference, create_bitmap, read_stream};
 use crate::renderer::render_preview;
@@ -31,28 +33,46 @@ const MAX_PREVIEW_DIMENSION: u32 = 4096;
 
 #[derive(Default)]
 struct PreviewState {
-    stream: Option<IStream>,
-    site: Option<IUnknown>,
-    parent: HWND,
+    stream: Option<AgileReference<IStream>>,
+    site: Option<AgileReference<IUnknown>>,
+    // HWNDs and HBITMAPs are opaque OS handles. Their values can be stored
+    // across calls while COM marshals window operations to the host STA.
+    parent: usize,
     bounds: RECT,
-    child: HWND,
-    bitmap: HBITMAP,
+    child: usize,
+    bitmap: usize,
 }
 
 impl PreviewState {
+    fn parent_window(&self) -> HWND {
+        HWND(self.parent as *mut c_void)
+    }
+
+    fn child_window(&self) -> HWND {
+        HWND(self.child as *mut c_void)
+    }
+
     fn destroy_preview(&mut self) {
-        if !self.child.is_invalid() {
-            let _ = unsafe { DestroyWindow(self.child) };
-            self.child = HWND::default();
+        let child = self.child_window();
+        if !child.is_invalid() {
+            let _ = unsafe { DestroyWindow(child) };
+            self.child = 0;
         }
-        if !self.bitmap.is_invalid() {
-            let _ = unsafe { DeleteObject(HGDIOBJ(self.bitmap.0)) };
-            self.bitmap = HBITMAP::default();
+        let bitmap = HBITMAP(self.bitmap as *mut c_void);
+        if !bitmap.is_invalid() {
+            let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
+            self.bitmap = 0;
         }
     }
 }
 
-#[implement(IPreviewHandler, IInitializeWithStream, IObjectWithSite, IOleWindow)]
+#[implement(
+    IPreviewHandler,
+    IInitializeWithStream,
+    IObjectWithSite,
+    IOleWindow,
+    Agile = false
+)]
 pub struct PreviewProvider {
     state: Mutex<PreviewState>,
     _dll_reference: DllReference,
@@ -73,9 +93,10 @@ impl PreviewProvider {
             .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?;
         let stream = state
             .stream
-            .clone()
+            .as_ref()
             .ok_or_else(|| Error::from_hresult(E_UNEXPECTED))?;
-        if state.parent.is_invalid() {
+        let parent = state.parent_window();
+        if parent.is_invalid() {
             return Err(Error::new(E_FAIL, "preview host window is not set"));
         }
 
@@ -87,7 +108,7 @@ impl PreviewProvider {
         let target_height = u32::try_from(height)
             .unwrap_or(1)
             .clamp(1, MAX_PREVIEW_DIMENSION);
-        let bytes = read_stream(&stream)?;
+        let bytes = read_stream(&stream.resolve()?)?;
         let rendered = render_preview(&bytes, target_width, target_height).map_err(|message| {
             Error::new(E_FAIL, format!("could not render preview: {message}"))
         })?;
@@ -105,7 +126,7 @@ impl PreviewProvider {
                 state.bounds.top,
                 width,
                 height,
-                Some(state.parent),
+                Some(parent),
                 None,
                 None,
                 None,
@@ -126,8 +147,8 @@ impl PreviewProvider {
                 Some(windows::Win32::Foundation::LPARAM(bitmap.0 as isize)),
             );
         }
-        state.child = child;
-        state.bitmap = bitmap;
+        state.child = child.0 as usize;
+        state.bitmap = bitmap.0 as usize;
         Ok(())
     }
 }
@@ -152,7 +173,7 @@ impl IInitializeWithStream_Impl for PreviewProvider_Impl {
         if state.stream.is_some() {
             return Err(Error::from_hresult(E_UNEXPECTED));
         }
-        state.stream = Some(stream);
+        state.stream = Some(AgileReference::new(&stream)?);
         Ok(())
     }
 }
@@ -167,9 +188,9 @@ impl IPreviewHandler_Impl for PreviewProvider_Impl {
                 .state
                 .lock()
                 .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?;
-            state.parent = hwnd;
+            state.parent = hwnd.0 as usize;
             state.bounds = unsafe { *bounds };
-            state.child
+            state.child_window()
         };
         if !child.is_invalid() {
             let width = (unsafe { (*bounds).right - (*bounds).left }).max(1);
@@ -192,7 +213,7 @@ impl IPreviewHandler_Impl for PreviewProvider_Impl {
                 .lock()
                 .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?;
             state.bounds = unsafe { *bounds };
-            state.child
+            state.child_window()
         };
         if !child.is_invalid() {
             let width = (unsafe { (*bounds).right - (*bounds).left }).max(1);
@@ -225,10 +246,11 @@ impl IPreviewHandler_Impl for PreviewProvider_Impl {
             .state
             .lock()
             .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?;
-        let window = if !state.child.is_invalid() {
-            state.child
+        let child = state.child_window();
+        let window = if child.is_invalid() {
+            state.parent_window()
         } else {
-            state.parent
+            child
         };
         if window.is_invalid() {
             return Err(Error::new(E_FAIL, "preview window is not available"));
@@ -259,6 +281,7 @@ impl IPreviewHandler_Impl for PreviewProvider_Impl {
         let Some(site) = site else {
             return Err(Error::from_hresult(S_FALSE));
         };
+        let site = site.resolve()?;
         let Ok(frame) = site.cast::<IPreviewHandlerFrame>() else {
             return Err(Error::from_hresult(S_FALSE));
         };
@@ -268,11 +291,19 @@ impl IPreviewHandler_Impl for PreviewProvider_Impl {
 
 impl IObjectWithSite_Impl for PreviewProvider_Impl {
     fn SetSite(&self, site: Ref<IUnknown>) -> Result<()> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?;
-        state.site = site.cloned();
+        let site = site
+            .cloned()
+            .as_ref()
+            .map(AgileReference::new)
+            .transpose()?;
+        let previous = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?;
+            std::mem::replace(&mut state.site, site)
+        };
+        drop(previous);
         Ok(())
     }
 
@@ -281,14 +312,14 @@ impl IObjectWithSite_Impl for PreviewProvider_Impl {
             return Err(Error::from_hresult(E_POINTER));
         }
         unsafe { object.write(ptr::null_mut()) };
-        let state = self
+        let site = self
             .state
             .lock()
-            .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?;
-        let site = state
+            .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?
             .site
-            .as_ref()
+            .clone()
             .ok_or_else(|| Error::new(E_FAIL, "preview site is not set"))?;
+        let site = site.resolve()?;
         unsafe { site.query(interface_id, object).ok() }
     }
 }
@@ -299,10 +330,11 @@ impl IOleWindow_Impl for PreviewProvider_Impl {
             .state
             .lock()
             .map_err(|_| Error::new(E_FAIL, "preview state lock was poisoned"))?;
-        if state.child.is_invalid() {
+        let child = state.child_window();
+        if child.is_invalid() {
             Err(Error::new(E_FAIL, "preview window is not available"))
         } else {
-            Ok(state.child)
+            Ok(child)
         }
     }
 

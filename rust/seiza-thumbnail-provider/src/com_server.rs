@@ -21,7 +21,9 @@ use windows::Win32::UI::Shell::{
     IThumbnailProvider, IThumbnailProvider_Impl, SHCNE_ASSOCCHANGED, SHCNF_FLUSH, SHCNF_IDLIST,
     SHChangeNotify, WTS_ALPHATYPE, WTSAT_ARGB,
 };
-use windows::core::{BOOL, Error, GUID, HRESULT, IUnknown, Interface, Ref, Result, implement};
+use windows::core::{
+    AgileReference, BOOL, Error, GUID, HRESULT, IUnknown, Interface, Ref, Result, implement,
+};
 
 use crate::preview::{PREVIEW_PROVIDER_CLSID, PreviewProvider};
 use crate::{RenderedThumbnail, render_thumbnail};
@@ -50,9 +52,9 @@ impl Drop for DllReference {
     }
 }
 
-#[implement(IThumbnailProvider, IInitializeWithStream)]
+#[implement(IThumbnailProvider, IInitializeWithStream, Agile = false)]
 struct ThumbnailProvider {
-    stream: Mutex<Option<IStream>>,
+    stream: Mutex<Option<AgileReference<IStream>>>,
     _dll_reference: DllReference,
 }
 
@@ -71,7 +73,7 @@ impl ThumbnailProvider {
             .map_err(|_| Error::new(E_FAIL, "thumbnail stream lock was poisoned"))?
             .clone()
             .ok_or_else(|| Error::from_hresult(E_UNEXPECTED))?;
-        let bytes = read_stream(&stream)?;
+        let bytes = read_stream(&stream.resolve()?)?;
         let thumbnail = render_thumbnail(&bytes, size.min(MAX_THUMBNAIL_DIMENSION))
             .map_err(|message| Error::new(E_FAIL, format!("could not render image: {message}")))?;
         create_bitmap(&thumbnail)
@@ -90,7 +92,7 @@ impl IInitializeWithStream_Impl for ThumbnailProvider_Impl {
         if slot.is_some() {
             return Err(Error::from_hresult(E_UNEXPECTED));
         }
-        *slot = Some(stream);
+        *slot = Some(AgileReference::new(&stream)?);
         Ok(())
     }
 }
@@ -295,19 +297,21 @@ mod tests {
     use super::*;
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
+    use windows::Win32::System::Com::IAgileObject;
     use windows::Win32::System::Ole::IOleWindow;
     use windows::Win32::UI::Shell::IPreviewHandler;
     use windows::Win32::UI::Shell::SHCreateMemStream;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, IsWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
     };
-    use windows::core::{PCWSTR, w};
+    use windows::core::{PCWSTR, init_sta, w};
 
     static COM_TEST_GATE: Mutex<()> = Mutex::new(());
 
     #[test]
     fn exported_class_factory_returns_a_working_thumbnail_provider() {
         let _test_guard = COM_TEST_GATE.lock().expect("COM test gate");
+        let _apartment = init_sta().expect("initialize COM apartment");
         assert_eq!(DllCanUnloadNow(), S_OK);
         let mut factory_pointer = ptr::null_mut();
         unsafe {
@@ -322,10 +326,18 @@ mod tests {
         let factory = unsafe { IClassFactory::from_raw(factory_pointer) };
         let initialize: IInitializeWithStream =
             unsafe { factory.CreateInstance(None::<&IUnknown>) }.expect("create provider");
+        assert!(initialize.cast::<IAgileObject>().is_err());
 
         let bytes = crate::test_fits(8, 4);
         let stream = unsafe { SHCreateMemStream(Some(&bytes)) }.expect("memory stream");
         unsafe { initialize.Initialize(&stream, 0) }.expect("initialize provider");
+        assert_eq!(
+            unsafe { initialize.Initialize(&stream, 0) }
+                .unwrap_err()
+                .code(),
+            E_UNEXPECTED,
+        );
+        drop(stream);
         let provider: IThumbnailProvider = initialize.cast().expect("thumbnail interface");
 
         let mut bitmap = HBITMAP::default();
@@ -345,6 +357,7 @@ mod tests {
     #[test]
     fn exported_preview_class_factory_exposes_required_interfaces() {
         let _test_guard = COM_TEST_GATE.lock().expect("COM test gate");
+        let _apartment = init_sta().expect("initialize COM apartment");
         assert_eq!(DllCanUnloadNow(), S_OK);
         let mut factory_pointer = ptr::null_mut();
         unsafe {
@@ -359,15 +372,26 @@ mod tests {
         let factory = unsafe { IClassFactory::from_raw(factory_pointer) };
         let initialize: IInitializeWithStream =
             unsafe { factory.CreateInstance(None::<&IUnknown>) }.expect("create preview provider");
+        assert!(initialize.cast::<IAgileObject>().is_err());
 
         let bytes = crate::test_fits(8, 4);
         let stream = unsafe { SHCreateMemStream(Some(&bytes)) }.expect("memory stream");
         unsafe { initialize.Initialize(&stream, 0) }.expect("initialize preview provider");
         let preview: IPreviewHandler = initialize.cast().expect("preview interface");
-        let _: windows::Win32::System::Ole::IObjectWithSite =
+        let site: windows::Win32::System::Ole::IObjectWithSite =
             initialize.cast().expect("site interface");
         let _: windows::Win32::System::Ole::IOleWindow =
             initialize.cast().expect("window interface");
+
+        let host: IUnknown = factory.cast().expect("site identity");
+        unsafe { site.SetSite(&host) }.expect("set preview site");
+        let resolved: IUnknown = unsafe { site.GetSite() }.expect("get preview site");
+        assert_eq!(host, resolved);
+        drop(resolved);
+        unsafe { site.SetSite(None::<&IUnknown>) }.expect("clear preview site");
+        assert!(unsafe { site.GetSite::<IUnknown>() }.is_err());
+        drop(host);
+        drop(site);
 
         unsafe { preview.Unload() }.expect("unload preview");
         drop(preview);
@@ -379,6 +403,7 @@ mod tests {
     #[test]
     fn preview_provider_renders_into_and_unloads_from_a_real_host_window() {
         let _test_guard = COM_TEST_GATE.lock().expect("COM test gate");
+        let _apartment = init_sta().expect("initialize COM apartment");
         assert_eq!(DllCanUnloadNow(), S_OK);
 
         let host = unsafe {
