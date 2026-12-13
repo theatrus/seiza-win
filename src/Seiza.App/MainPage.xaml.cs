@@ -1304,7 +1304,7 @@ public sealed partial class MainPage : Page, IDisposable
 
             SetCommittedBitmap(nextBitmap);
             _navigationCache.Commit(sourceHeader, processing, image,
-                navigating ? PreviousImageCache.HistoryBudget() : 0);
+                navigating ? PreviousImageCache.HistoryBudget() : null);
             _sourceWidth = image.Width;
             _sourceHeight = image.Height;
             _currentPath = path;
