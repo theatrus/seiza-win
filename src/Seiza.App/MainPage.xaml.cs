@@ -26,6 +26,7 @@ public sealed partial class MainPage : Page, IDisposable
     private readonly OverlayOptions _overlayOptions = new();
     private readonly OverlayScene _overlayScene = new();
     private readonly FitsImageProcessingHistory _processingHistory = new();
+    private readonly PreviousImageCache _navigationCache = new();
 
     private CanvasDisplayImage? _bitmap;
     private CanvasDisplayImage? _committedBitmap;
@@ -1274,10 +1275,12 @@ public sealed partial class MainPage : Page, IDisposable
             }
             var progress = new Progress<RestorationProgress>(step =>
             { if (!_disposed && generation == _loadGeneration) ViewModel.StatusText = step.Message; });
+            bool navigating = isNewImage && processingOverride is not null;
             RenderedImageData image;
             try
             {
-                image = await ImageRenderService.RenderAsync(path, processing, cancellationToken: cancellationToken, progress: progress);
+                image = (navigating ? _navigationCache.Take(sourceHeader, processing) : null)
+                    ?? await ImageRenderService.RenderAsync(path, processing, cancellationToken: cancellationToken, progress: progress);
             }
             catch (Exception error) when (restoredSidecar && error is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
             {
@@ -1300,6 +1303,8 @@ public sealed partial class MainPage : Page, IDisposable
             if (_disposed || generation != _loadGeneration) { nextBitmap.Dispose(); return false; }
 
             SetCommittedBitmap(nextBitmap);
+            _navigationCache.Commit(sourceHeader, processing, image,
+                navigating ? PreviousImageCache.HistoryBudget() : null);
             _sourceWidth = image.Width;
             _sourceHeight = image.Height;
             _currentPath = path;
@@ -2068,6 +2073,7 @@ public sealed partial class MainPage : Page, IDisposable
         ClearProcessingRegionPreview();
         _committedBitmap?.Dispose();
         _committedBitmap = null;
+        _navigationCache.Clear();
         ImageCanvas.RemoveFromVisualTree();
         GC.SuppressFinalize(this);
     }
