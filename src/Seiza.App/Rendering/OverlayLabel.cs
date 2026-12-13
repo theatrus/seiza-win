@@ -16,11 +16,14 @@ internal static class OverlayLabel
     };
 
     internal static void Draw(CanvasDrawingSession drawing, string label, Vector2 position,
-        Color foreground, Color shadow, CanvasTextFormat format, Size? viewport = null)
+        Color foreground, Color shadow, CanvasTextFormat format, Size? viewport = null,
+        SolveLabelLayout? placement = null, float? leftAnchor = null)
     {
         if (string.IsNullOrWhiteSpace(label)) return;
         // Shape the point label once for the eight shadow offsets and the foreground.
         using var layout = new CanvasTextLayout(drawing, label, format, 0, 0);
+        if (placement is not null && !placement.TryLabel(layout.DrawBounds, ref position, leftAnchor))
+            return;
         if (viewport is { } size)
         {
             // Include the one-DIP shadow and a further antialiasing margin.

@@ -241,7 +241,7 @@ one Win2D drawing path between the live viewport and full-resolution export.
 | RA/Dec coordinate grid and labels | Available | **Complete** | Derived from the solved 0-based WCS, including forward/inverse SIP distortion, and cached per solution. |
 | Field-center marker | Available | **Complete** | Drawn in the common solved-image coordinate space. |
 | Hide all overlays | Available | **Complete** | One accessible action without losing catalog filter preferences. |
-| Overlay transforms during pan/zoom | Available | **Complete** | Runtime-tested after a 6.29-second XISF solve: centers, contours, extents, markers, and labels stay in the shared image-pixel transform and grow with zoom; only stroke width remains screen-stable. |
+| Overlay transforms during pan/zoom | Available | **Complete** | Centers and outlines track image pixels. Solve labels and unresolved symbols keep a readable screen size. Zooming in reveals more objects as space permits. |
 | Catalog-aware palette and restrained styling | Available | **Complete** | Matches the semantic macOS palette with readable haloed labels. |
 | Satellite overlays | Planned | **Deferred** | Requires time span, observer, element epoch, and explicit provenance. |
 

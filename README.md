@@ -299,7 +299,11 @@ Filter grouping prefers image headers, falling back to filename detection, with 
 under **Other**. Collapsing the current image's group does not close that image.
 Unreadable subfolders and linked folders are skipped with a count in the sidebar.
 Fit, pan, wheel-zoom, and pointer-anchored pinch-zoom a GPU-backed viewport;
-overlay geometry and labels stay registered to image pixels.
+overlay geometry and labels stay registered to image pixels. In solved fields,
+the viewer gives prominent objects priority and keeps label text at a steady
+screen size. Zoom in to reveal more labels, or hide a catalog under
+**Overlays → Deep-sky catalogs** to make room for others. Full-resolution
+exports use the enabled layers independently of viewer zoom.
 
 Work in multiple independent document windows. Reopening an already-open file
 focuses its window, while additional file activations stay in the same Seiza
