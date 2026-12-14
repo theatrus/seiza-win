@@ -126,8 +126,10 @@ jobs:
             throw "Production signing configuration is missing: $($missing -join ', ')"
           }
 
+      # Match CI and the shipped DLLs. Full Debug symbols exceed MSVC's PDB
+      # size limit for the stacking test binary on clean Windows runners.
       - name: Test Rust core
-        run: .\scripts\build-rust.ps1 -Test
+        run: .\scripts\build-rust.ps1 -Configuration Release -Test
 
       - name: Restore application
         run: dotnet restore Seiza.slnx -r win-x64 -p:Configuration=Release
@@ -331,11 +333,20 @@ jobs:
 
       # Both tests run against the signed MSI rather than an earlier copy, so
       # what CI exercises is byte for byte what ships.
+      - name: Test signed native loading without the VC++ runtime
+        run: .\.github\scripts\test-windows-native-loader.ps1 -Directory .\artifacts\publish\win-x64 -Msi ".\dist\seiza-${{ env.SEIZA_VERSION }}-windows-x86_64.msi"
+
+      - name: Test inference through the signed packaged ONNX Runtime
+        run: python .github/scripts/test-windows-model-runtime.py --directory artifacts/publish/win-x64
+
       - name: Verify installer Finish launch action
         run: .\.github\scripts\test-windows-installer-launch.ps1 -Msi ".\dist\seiza-${{ env.SEIZA_VERSION }}-windows-x86_64.msi"
 
       - name: Smoke-test Windows installer
         run: .\.github\scripts\test-windows-installer.ps1 -Msi ".\dist\seiza-${{ env.SEIZA_VERSION }}-windows-x86_64.msi"
+
+      - name: Reject upgrades when the previous uninstall fails
+        run: .\.github\scripts\test-windows-installer-upgrade.ps1 -Msi ".\dist\seiza-${{ env.SEIZA_VERSION }}-windows-x86_64.msi"
 
       - name: Hand the signed installer to the publishing job
         uses: actions/upload-artifact@v7
@@ -438,9 +449,9 @@ jobs:
             --appcast-output-directory .\dist `
             --base-url $releaseBase `
             --change-log-path $appcastNotes `
-            --product-name "Seiza for Windows" `
+            --product-name "Seiza Desktop for Windows" `
             --os windows-x64 `
-            --description-tag "Seiza for Windows updates" `
+            --description-tag "Seiza Desktop for Windows updates" `
             --link-tag "https://github.com/$($env:GITHUB_REPOSITORY)/releases/latest/download/appcast.xml" `
             --use-ed25519-signature-attribute `
             --human-readable true
@@ -489,7 +500,7 @@ jobs:
         run: |
           gh release create $env:GITHUB_REF_NAME `
             --verify-tag `
-            --title "Seiza for Windows $($env:GITHUB_REF_NAME)" `
+            --title "Seiza Desktop for Windows $($env:GITHUB_REF_NAME)" `
             --notes-file $env:RELEASE_NOTES `
             ".\dist\seiza-$($env:SEIZA_VERSION)-windows-x86_64.msi" `
             .\dist\appcast.xml `

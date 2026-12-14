@@ -1,22 +1,46 @@
 [CmdletBinding()]
-param()
+param([switch]$UseExistingPublish)
 
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$name = "seiza-analysis-portable-win-x64-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-$output = Join-Path $root "dist\$name"
+$publish = Join-Path $root "artifacts\publish\win-x64"
+if (-not $UseExistingPublish) {
+    $installer = Join-Path $root "packaging\windows\Seiza.App.wixproj"
+    & dotnet build $installer -c Release -t:PublishSeizaApp
+    if ($LASTEXITCODE -ne 0) { throw "Portable publish failed ($LASTEXITCODE)." }
+}
 
-& dotnet publish (Join-Path $root "src\Seiza.App\Seiza.App.csproj") `
-    -c Release -p:Platform=x64 -r win-x64 --self-contained true `
-    -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true `
-    -p:PublishSingleFile=false -p:PublishReadyToRun=true -p:PublishTrimmed=false `
-    -p:DebugSymbols=false -p:DebugType=None -o $output
-if ($LASTEXITCODE -ne 0) { throw "Portable publish failed ($LASTEXITCODE)." }
+$required = @("Seiza.App.exe", "coreclr.dll", "seiza_cabi.dll", "seiza_platform.dll", "seiza-build-info.json", "LICENSE")
+foreach ($file in $required) {
+    if (-not (Test-Path -LiteralPath (Join-Path $publish $file) -PathType Leaf)) {
+        throw "Portable build is missing '$file' in '$publish'."
+    }
+}
 
-Copy-Item -LiteralPath (Join-Path $root "LICENSE") -Destination $output
-Copy-Item -LiteralPath (Join-Path $root "rust\seiza-analysis\UPSTREAM.md") -Destination (Join-Path $output "ANALYSIS-PATCH.md")
-Copy-Item -LiteralPath (Join-Path $root "docs\ANALYSIS-PORTABLE.txt") -Destination (Join-Path $output "README-PORTABLE.txt")
-Compress-Archive -Path "$output\*" -DestinationPath "$output.zip"
-$hash = (Get-FileHash -LiteralPath "$output.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-"$hash  $name.zip" | Set-Content -LiteralPath "$output.zip.sha256" -Encoding ascii
-Write-Output "Portable build: $output.zip"
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$dist = Join-Path $root "dist"
+New-Item -ItemType Directory -Path $dist -Force | Out-Null
+$name = "seiza-analysis-portable-win-x64-$(Get-Date -Format 'yyyyMMdd-HHmmssfff').zip"
+$output = Join-Path $dist $name
+$staging = Join-Path $dist (".portable-{0}.tmp" -f [guid]::NewGuid())
+try {
+    $level = [IO.Compression.CompressionLevel]::Fastest
+    [IO.Compression.ZipFile]::CreateFromDirectory($publish, $staging, $level, $false)
+    $archive = [IO.Compression.ZipFile]::Open($staging, [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, (Join-Path $root "rust\seiza-analysis\UPSTREAM.md"), "ANALYSIS-PATCH.md", $level
+        ) | Out-Null
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, (Join-Path $root "docs\ANALYSIS-PORTABLE.txt"), "README-PORTABLE.txt", $level
+        ) | Out-Null
+    }
+    finally { $archive.Dispose() }
+    $hash = (Get-FileHash -LiteralPath $staging -Algorithm SHA256).Hash.ToLowerInvariant()
+    Move-Item -LiteralPath $staging -Destination $output
+    "$hash  $name" | Set-Content -LiteralPath "$output.sha256" -Encoding ascii
+}
+finally {
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging }
+}
+Write-Output "Portable build: $output"

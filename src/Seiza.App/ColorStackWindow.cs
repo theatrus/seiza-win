@@ -1,3 +1,4 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Seiza.App.Services;
@@ -17,22 +18,22 @@ public sealed class ColorStackWindow : Window, IDisposable
     private readonly CheckBox _aligned = new() { Content = "These channels share a pixel grid and orientation" };
     private readonly CheckBox _calibrate = new() { Content = "Calibrate broadband RGB against Gaia before stretching", IsChecked = true };
     private readonly CheckBox _solve = new() { Content = "Solve / verify the RGB image before Gaia calibration", IsChecked = true };
-    private readonly InfoBar _status = new() { IsOpen = true, IsClosable = false, Message = "Choose aligned stacks, or an existing linear RGB stack. Inputs are never modified." };
+    private readonly InfoBar _status = new() { IsClosable = false };
     private readonly StackPanel _inputs = new() { Spacing = 12 };
     private readonly ContentControl _inputHost = new();
     private readonly Button _run = new() { Content = "Save linear color image…" };
-    private readonly Button _install = new() { Content = "Download offline Gaia photometry catalog…" };
-    private readonly Button _open = new() { Content = "Open result / preview / export…", IsEnabled = false };
-    private readonly ProgressRing _progress = new() { IsActive = false, Width = 24, Height = 24 };
+    private readonly Button _install = new() { Content = "Download legacy Gaia DR3 photometry…" };
+    private readonly Button _open = new() { Content = "Open result…", IsEnabled = false, Visibility = Visibility.Collapsed };
+    private readonly Button _catalogSettings = new() { Content = "Open Catalog Settings" };
+    private readonly ProgressRing _progress = new() { IsActive = false, Visibility = Visibility.Collapsed, Width = 24, Height = 24 };
     private readonly CancellationTokenSource _lifetime = new();
     private bool _busy, _closed;
     private string? _output;
 
     public ColorStackWindow(string? initialRgb = null)
     {
-        Title = "Color stacking — Seiza";
-        AppWindow.SetIcon("Assets/AppIcon.ico");
-        AppWindow.Resize(new SizeInt32(760, 920));
+        Title = "Color stacking — Seiza Desktop";
+        WindowIcon.Apply(AppWindow);
         _mode.Items.Add("Combine aligned R / G / B (optional L)");
         _mode.Items.Add("Calibrate an existing RGB / OSC stack");
         _inputs.Children.Add(_mode);
@@ -47,9 +48,11 @@ public sealed class ColorStackWindow : Window, IDisposable
         };
         _mode.SelectedIndex = initialRgb is null ? 0 : 1;
         _rgb.Text = initialRgb ?? string.Empty;
-        _inputs.Children.Add(new TextBlock { Text = "Use a shared alignment reference for channel stacks. Matching dimensions alone do not imply alignment. Gaia is intended for broadband RGB, not narrowband palettes. Solving uses your installed solve catalogs; color calibration needs the separate offline photometry catalog. If solving is off, a valid WCS must already be in the input headers.", TextWrapping = TextWrapping.Wrap });
-        _inputs.Children.Add(_calibrate); _inputs.Children.Add(_solve); _inputs.Children.Add(_install); _inputs.Children.Add(_run);
-        _inputs.Children.Add(new TextBlock { Text = "Calibrated results stay linear. On reopening, Seiza uses linked RGB (or luminance-preserving) display stretches, including exports, to keep the calibrated balance.", TextWrapping = TextWrapping.Wrap });
+        _inputs.Children.Add(new TextBlock { Text = "Use a common alignment reference for channel stacks. For broadband calibration, use a full Gaia DR4 set from Catalog Settings or install the separate Gaia DR3 photometry catalog.", TextWrapping = TextWrapping.Wrap });
+        _inputs.Children.Add(_calibrate);
+        _inputs.Children.Add(_solve);
+        _inputs.Children.Add(new TextBlock { Text = "With solving off, the input must already have valid sky coordinates (WCS).", TextWrapping = TextWrapping.Wrap });
+        _inputs.Children.Add(_install);
         _calibrate.Checked += (_, _) => _solve.IsEnabled = true;
         _calibrate.Unchecked += (_, _) => _solve.IsEnabled = false;
         var root = new StackPanel { Spacing = 16, Padding = new Thickness(24) };
@@ -58,11 +61,42 @@ public sealed class ColorStackWindow : Window, IDisposable
         advanced.Click += (_, _) => App.ShowColorTools();
         root.Children.Add(advanced);
         _inputHost.Content = _inputs;
-        root.Children.Add(_inputHost); root.Children.Add(_progress); root.Children.Add(_status); root.Children.Add(_open);
-        Content = new ScrollViewer { Content = root };
+        root.Children.Add(_inputHost);
+
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.Children.Add(new ScrollViewer { Content = root, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        var footer = new StackPanel { Padding = new Thickness(24, 12, 24, 16), Spacing = 8 };
+        footer.Children.Add(_status);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        _run.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        actions.Children.Add(_run);
+        actions.Children.Add(_open);
+        actions.Children.Add(_progress);
+        footer.Children.Add(actions);
+        Grid.SetRow(footer, 1);
+        layout.Children.Add(footer);
+        layout.Loaded += SizeWindow;
+        Content = layout;
+
+        _catalogSettings.Click += (_, _) => App.ShowCatalogSettings();
         _run.Click += Run_Click; _install.Click += Install_Click;
         _open.Click += async (_, _) => { if (_output is not null) await App.OpenDocumentPathsAsync([_output]); };
         Closed += (_, _) => Dispose();
+    }
+
+    private void SizeWindow(object sender, RoutedEventArgs e)
+    {
+        var root = (FrameworkElement)sender;
+        root.Loaded -= SizeWindow;
+        RectInt32 area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        double scale = root.XamlRoot.RasterizationScale;
+        int margin = (int)Math.Round(24 * scale);
+        int width = Math.Min((int)Math.Round(760 * scale), area.Width - 2 * margin);
+        int height = Math.Min((int)Math.Round(880 * scale), area.Height - 2 * margin);
+        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2,
+            area.Y + (area.Height - height) / 2, width, height));
     }
 
     private Grid Picker(TextBox field)
@@ -78,7 +112,7 @@ public sealed class ColorStackWindow : Window, IDisposable
             try
             {
                 var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(AppWindow.Id);
-                foreach (string extension in new[] { ".fits", ".fit", ".fts", ".xisf" }) picker.FileTypeFilter.Add(extension);
+                foreach (string extension in ImageFileTypes.AstronomyExtensions) picker.FileTypeFilter.Add(extension);
                 var file = await picker.PickSingleFileAsync();
                 if (!_closed && file is not null) field.Text = file.Path;
             }
@@ -104,8 +138,10 @@ public sealed class ColorStackWindow : Window, IDisposable
                 file.Path, _aligned.IsChecked == true, _calibrate.IsChecked == true, CatalogSettingsStore.LoadCatalogDirectory(), _solve.IsChecked == true), _lifetime.Token);
             if (!_closed)
             {
-                _output = result.Output; _open.IsEnabled = _output is not null;
-                Show(result.Message, result.Output is null ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
+                _output = result.Output;
+                _open.Visibility = _output is not null ? Visibility.Visible : Visibility.Collapsed;
+                Show(result.Message, result.Output is null ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
+                    result.OfferCatalogSettings);
             }
         }
         catch (OperationCanceledException) { }
@@ -121,19 +157,29 @@ public sealed class ColorStackWindow : Window, IDisposable
         {
             string? directory = CatalogSettingsStore.LoadCatalogDirectory();
             await Task.Run(() => ParallaxCatalogService.InstallPhotometry(directory, update => DispatcherQueue.TryEnqueue(() => Show(update.Message, InfoBarSeverity.Informational))));
-            Show("Offline Gaia photometry catalog installed and verified.", InfoBarSeverity.Success);
+            Show("Offline Gaia DR3 photometry installed and verified.", InfoBarSeverity.Success);
         }
         catch (Exception error) { Show(error.Message, InfoBarSeverity.Error); }
         finally { SetBusy(false); }
     }
 
-    private void Show(string message, InfoBarSeverity severity)
-    { if (!_closed) { _status.Message = message; _status.Severity = severity; } }
+    private void Show(string message, InfoBarSeverity severity, bool offerCatalogSettings = false)
+    {
+        if (_closed) return;
+        _status.Message = message;
+        _status.Severity = severity;
+        _status.ActionButton = offerCatalogSettings ? _catalogSettings : null;
+        _status.IsOpen = true;
+    }
     private void SetBusy(bool busy)
     {
         _busy = busy;
         if (_closed) { if (!busy) _lifetime.Dispose(); return; }
-        _inputHost.IsEnabled = !busy; _open.IsEnabled = !busy && _output is not null; _progress.IsActive = busy;
+        _inputHost.IsEnabled = !busy;
+        _run.IsEnabled = !busy;
+        _open.IsEnabled = !busy && _output is not null;
+        _progress.IsActive = busy;
+        _progress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void Dispose()

@@ -68,6 +68,7 @@ try {
 
     $requiredFiles = @(
         $installedApp,
+        (Join-Path $installDirectory "Assets\AppIcon.ico"),
         (Join-Path $installDirectory "seiza_cabi.dll"),
         (Join-Path $installDirectory "seiza_platform.dll"),
         (Join-Path $installDirectory "Notices\LICENSE-Inter.txt"),
@@ -92,6 +93,10 @@ try {
         throw "Start Menu shortcut targets '$shortcutTarget' instead of '$installedApp'"
     }
 
+    $appName = Get-ItemPropertyValue -LiteralPath "HKLM:\Software\Seiza\Capabilities" -Name ApplicationName
+    if ($appName -ne "Seiza Desktop") {
+        throw "Windows Default Apps shows an unexpected name: $appName"
+    }
     $registeredApp = (Get-ItemProperty -LiteralPath $registeredApplications -Name Seiza).Seiza
     if ($registeredApp -ne "Software\Seiza\Capabilities") {
         throw "Seiza is not registered with Windows Default Apps"
@@ -141,6 +146,18 @@ try {
     Start-Sleep -Seconds 3
     if ($appProcess.HasExited) {
         throw "Installed Seiza app exited with code $($appProcess.ExitCode)"
+    }
+    # A loader-error dialog can keep a process alive without starting Seiza.
+    # Confirm the real WinUI main window, rather than only process existence.
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        $appProcess.Refresh()
+        if ($appProcess.HasExited) { throw "Installed Seiza app exited with code $($appProcess.ExitCode)" }
+        if ($appProcess.MainWindowTitle -eq "Seiza Desktop") { break }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($appProcess.MainWindowTitle -ne "Seiza Desktop") {
+        throw "Installed Seiza did not create its main window. Last title: '$($appProcess.MainWindowTitle)'"
     }
 }
 finally {

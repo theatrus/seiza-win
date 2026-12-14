@@ -24,6 +24,58 @@ public sealed class CanvasDisplayImageTests
     }
 
     [Theory]
+    [InlineData(96, 632, 0)]
+    [InlineData(144, 917, -10.25f)]
+    public async Task FilteredMosaicHasNoDarkRowsAtBandBoundaries(float dpi, float heightDip, float pan)
+    {
+        const int width = 21790, height = 29265, size = 1024 * 1024;
+        byte[] shared = new byte[size];
+        Array.Fill(shared, (byte)255);
+        DisplayPixels pixels = new((long)width * height * 4, size,
+            (_, count) => count == size ? shared : shared[..count]);
+        using var device = new CanvasDevice();
+        using var tiled = await CanvasDisplayImage.CreateAsync(device,
+            new RenderedImageData(pixels, width, height, Image(1, 1).Metadata));
+        // Sample a narrow strip down the middle of a uniform mosaic. Every
+        // interior pixel should stay white, including at fractional band edges.
+        using var target = new CanvasRenderTarget(device, 8, heightDip, dpi);
+        using (var drawing = target.CreateDrawingSession())
+        {
+            drawing.Clear(global::Windows.UI.Color.FromArgb(255, 0, 0, 0));
+            tiled.Draw(drawing, new Rect(-200, pan, heightDip * width / height, heightDip),
+                CanvasImageInterpolation.HighQualityCubic);
+        }
+        byte[] result = target.GetPixelBytes();
+        int stride = (int)target.SizeInPixels.Width * 4;
+        for (int y = 4; y < (heightDip + pan) * dpi / 96 - 4; y++)
+            Assert.True(result[y * stride] >= 253, $"Row {y} fell to {result[y * stride]} on white.");
+    }
+
+    [Fact]
+    public async Task LargeMosaicDisplaysLastPixel()
+    {
+        const int width = 21790, height = 29265, size = 1024 * 1024;
+        byte[] shared = new byte[size];
+        DisplayPixels pixels = new((long)width * height * 4, size, (_, count) =>
+        {
+            if (count == size) return shared;
+            var tail = new byte[count];
+            tail[^4] = 117;
+            tail[^1] = 255;
+            return tail;
+        });
+        using var device = new CanvasDevice();
+        using var tiled = await CanvasDisplayImage.CreateAsync(device,
+            new RenderedImageData(pixels, width, height, Image(1, 1).Metadata));
+        using var target = new CanvasRenderTarget(device, 1, 1, 96);
+        using (var drawing = target.CreateDrawingSession())
+            tiled.Draw(drawing, new Rect(1 - width, 1 - height, width, height), CanvasImageInterpolation.NearestNeighbor);
+        Assert.Equal(117, target.GetPixelBytes()[0]);
+    }
+
+    [Theory]
+    [InlineData(4096, 2048, 3895, 2031, 201, 17, false)]
+    [InlineData(4096, 2048, 3895, 2031, 201, 17, true)]
     [InlineData(20001, 17, 3992, 0, 201, 17, false)]
     [InlineData(20001, 17, 19800, 0, 201, 17, false)]
     [InlineData(17, 20003, 0, 3992, 17, 201, false)]

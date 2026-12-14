@@ -4,13 +4,16 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Seiza.App.Models;
+using Seiza.App.Services;
 using Windows.Graphics;
 
 namespace Seiza.App;
 
 internal sealed record FitsStretchPreviewRequest(
     FitsImageProcessingConfiguration Processing,
-    CancellationToken CancellationToken);
+    CancellationToken CancellationToken,
+    ProcessingRegion? Region = null,
+    IProgress<RestorationProgress>? Progress = null);
 
 public sealed partial class FitsStretchWindow : Window
 {
@@ -38,7 +41,7 @@ public sealed partial class FitsStretchWindow : Window
     private FitsBackgroundConfiguration? _background;
     private FitsBackgroundConfiguration _retainedBackground;
     private FitsDeconvolutionConfiguration? _deconvolution;
-    private CancellationTokenSource? _previewCancellation;
+    private readonly StretchPreviewScheduler _previews = new();
     private int _selectedStageIndex;
     private int _previewGeneration;
     private bool _isUpdating;
@@ -50,7 +53,9 @@ public sealed partial class FitsStretchWindow : Window
         FitsBackgroundConfiguration? background,
         FitsDeconvolutionConfiguration? deconvolution,
         bool supportsColor,
-        bool preserveColor = false)
+        bool preserveColor = false,
+        AiProcessing? ai = null,
+        ProcessingRegion? previewRegion = null)
     {
         InitializeComponent();
         _preserveColor = preserveColor;
@@ -66,7 +71,7 @@ public sealed partial class FitsStretchWindow : Window
         StretchTitleBar.Title = Title;
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(StretchTitleBar);
-        AppWindow.SetIcon("Assets/AppIcon.ico");
+        WindowIcon.Apply(AppWindow);
         AppWindow.IsShownInSwitchers = false;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -84,6 +89,7 @@ public sealed partial class FitsStretchWindow : Window
         _isUpdating = false;
         ColorPanel.Visibility = supportsColor ? Visibility.Visible : Visibility.Collapsed;
         RefreshEditor();
+        InitializeAi(ai, previewRegion ?? ProcessingRegion.Center(768, 768));
     }
 
     internal Func<FitsStretchPreviewRequest, Task>? PreviewRequested { get; set; }
@@ -632,6 +638,8 @@ public sealed partial class FitsStretchWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetName(slider, title);
+        slider.AddHandler(UIElement.PointerReleasedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _previews.FinishDrag()), true);
         Grid.SetColumn(slider, 1);
 
         var number = new NumberBox
@@ -882,7 +890,7 @@ public sealed partial class FitsStretchWindow : Window
             .Select(stage => stage.ValidationMessage)
             .FirstOrDefault(candidate => candidate is not null) ??
             _background?.ValidationMessage ??
-            _deconvolution?.ValidationMessage;
+            _deconvolution?.ValidationMessage ?? _ai?.ValidationMessage;
         SaveButton.IsEnabled = message is null;
         ValidationInfoBar.Message = message ?? string.Empty;
         ValidationInfoBar.IsOpen = message is not null;
@@ -891,18 +899,15 @@ public sealed partial class FitsStretchWindow : Window
 
     private void SchedulePreview()
     {
-        CancelPreview();
-        CancellationTokenSource cancellation = new();
-        _previewCancellation = cancellation;
         int generation = ++_previewGeneration;
-        _ = RunPreviewAsync(generation, cancellation.Token);
+        bool expensive = _background is not null || _deconvolution is not null || _ai is not null;
+        _ = _previews.ScheduleAsync(expensive, token => RunPreviewAsync(generation, token));
     }
 
     private async Task RunPreviewAsync(int generation, CancellationToken cancellationToken)
     {
         try
         {
-            await Task.Delay(140, cancellationToken);
             if (PreviewRequested is null)
             {
                 return;
@@ -913,8 +918,10 @@ public sealed partial class FitsStretchWindow : Window
                 new FitsStretchStack(_stages),
                 _background,
                 _deconvolution,
-                interactivePreview: true);
-            await PreviewRequested(new FitsStretchPreviewRequest(processing, cancellationToken));
+                interactivePreview: true, ai: _ai);
+            await PreviewRequested(new FitsStretchPreviewRequest(processing, cancellationToken,
+                _ai is not null && _useAiPreviewRegion ? _aiRegion : null, new Progress<RestorationProgress>(step =>
+                { if (generation == _previewGeneration && !cancellationToken.IsCancellationRequested) SetPreviewStatus(true, step.Message); })));
             if (generation == _previewGeneration && !cancellationToken.IsCancellationRequested)
             {
                 SetPreviewStatus(false, string.Empty);
@@ -943,9 +950,7 @@ public sealed partial class FitsStretchWindow : Window
     private void CancelPreview()
     {
         _previewGeneration++;
-        _previewCancellation?.Cancel();
-        _previewCancellation?.Dispose();
-        _previewCancellation = null;
+        _previews.Cancel();
         SetPreviewStatus(false, string.Empty);
     }
 
@@ -966,6 +971,10 @@ public sealed partial class FitsStretchWindow : Window
         CancelPreview();
         PreviewRequested = null;
         PickSymmetryPointRequested = null;
+        PickPreviewRegionRequested = null;
+        PreviewOutlineChanged = null;
+        SaveLinearAiRequested = null;
+        _modelCancellation?.Cancel();
         _completion.TrySetResult(false);
     }
 

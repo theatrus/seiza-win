@@ -8,7 +8,7 @@ namespace Seiza.App.Services;
 
 internal sealed record ColorWorkflowRequest(string? Red, string? Green, string? Blue,
     string? Luminance, string? Rgb, string Output, bool Aligned, bool Calibrate, string? Catalog, bool Solve = false);
-internal sealed record ColorWorkflowResult(string? Output, string Message, bool Calibrated);
+internal sealed record ColorWorkflowResult(string? Output, string Message, bool Calibrated, bool OfferCatalogSettings = false);
 
 internal static partial class ColorWorkflowService
 {
@@ -21,10 +21,6 @@ internal static partial class ColorWorkflowService
     private static partial nint CalibrateFile(string request, out nint error);
     [LibraryImport("seiza_cabi", EntryPoint = "seiza_wcs_fits_header_json", StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint WcsHeaders(string wcs, out nint error);
-    [LibraryImport("seiza_platform", EntryPoint = "seiza_win_color_calibrated", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int IsCalibratedFile(string path, out nint error);
-    [LibraryImport("seiza_platform", EntryPoint = "seiza_win_color_is_display", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int IsDisplayFile(string path, out nint error);
     [LibraryImport("seiza_platform", EntryPoint = "seiza_win_string_free")]
     private static partial void Free(nint value);
 
@@ -95,7 +91,19 @@ internal static partial class ColorWorkflowService
                     string json = calibrationRequest.ToJsonString();
                     using JsonDocument outcome = JsonDocument.Parse(ReadPlatform(CalibrateFile(json, out nint error), error));
                     if (outcome.RootElement.GetProperty("status").GetString() != "calibrated")
-                        return new ColorWorkflowResult(null, "Calibration skipped: " + outcome.RootElement.GetProperty("detail").GetString() + ". No output was changed.", false);
+                    {
+                        string? reason = outcome.RootElement.GetProperty("reason").GetString();
+                        string detail = (outcome.RootElement.GetProperty("detail").GetString() ?? string.Empty).Trim().TrimEnd('.');
+                        detail = detail.Length == 0 ? "The color fit could not run" : char.ToUpperInvariant(detail[0]) + detail[1..];
+                        string guidance = reason switch
+                        {
+                            "too_few_stars" or "no_stars" => " If you are using Gaia DR4 G≤13, try the full Gaia DR4 All-sky G≤17 set in Catalog Settings.",
+                            "no_catalog" => " Install a full Gaia DR4 set in Catalog Settings, or download legacy Gaia DR3 photometry here.",
+                            _ => string.Empty,
+                        };
+                        return new ColorWorkflowResult(null, $"Calibration skipped. {detail}. No output was changed.{guidance}",
+                            false, OfferCatalogSettings: guidance.Length > 0);
+                    }
                     JsonElement fit = outcome.RootElement.GetProperty("calibration");
                     string gains = string.Join(", ", fit.GetProperty("gains").EnumerateArray().Select(value => value.GetDouble().ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
                     message = $"Gaia calibration succeeded: {fit.GetProperty("stars_measured").GetInt32()} stars measured; RGB gains {gains}. Linear output saved; display stretches preserve the calibrated balance.";
@@ -150,23 +158,17 @@ internal static partial class ColorWorkflowService
 
     public static FitsImageProcessingConfiguration ProcessingFor(string path, FitsImageProcessingConfiguration processing)
     {
-        if (Path.GetExtension(path).ToLowerInvariant() is not (".fits" or ".fit" or ".fts" or ".xisf")) return processing;
-        int calibrated = IsCalibratedFile(path, out nint error);
-        if (error != 0) Free(error); // The regular image reader reports invalid inputs.
-        var result = calibrated == 1 ? PreserveColor(processing) : processing.Clone();
-        result.PreserveDisplaySamples = HasDisplayTransfer(path);
+        ImageSourceHeader? header = ImageSourceService.TryReadHeader(path);
+        var result = header?.Text("SEIZAPCC") == "GAIA" ? PreserveColor(processing) : processing.Clone();
+        result.PreserveDisplaySamples = header?.Text("SEIZATRF") == "DISPLAY";
         return result;
     }
 
-    internal static bool HasDisplayTransfer(string path)
-    {
-        if (Path.GetExtension(path).ToLowerInvariant() is not (".fits" or ".fit" or ".fts" or ".xisf")) return false;
-        int display = IsDisplayFile(path, out nint error);
-        if (error != 0) Free(error);
-        return display == 1;
-    }
+    internal static bool HasDisplayTransfer(string path) => ImageSourceService.TryReadHeader(path)?.Text("SEIZATRF") == "DISPLAY";
 
-    internal static FitsImageProcessingConfiguration InitialProcessingFor(string path) => HasDisplayTransfer(path)
+    internal static FitsImageProcessingConfiguration InitialProcessingFor(string path) => InitialProcessingFromHeader(ImageSourceService.TryReadHeader(path));
+
+    internal static FitsImageProcessingConfiguration InitialProcessingFromHeader(ImageSourceHeader? header) => header?.Text("SEIZATRF") == "DISPLAY"
         ? new(new FitsStretchStack([FitsStretchConfiguration.CreateIdentity()]), null) { PreserveDisplaySamples = true }
         : FitsImageProcessingConfiguration.Default.Clone();
 }

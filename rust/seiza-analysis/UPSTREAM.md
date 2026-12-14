@@ -1,21 +1,20 @@
 # Local analysis observer patch
 
-Source: https://github.com/theatrus/seiza/tree/7343ada6ee2bfb39a12090fff15618e864b664a2/seiza-analysis
-License: Apache-2.0 (included).
+This source comes from [seiza-analysis 0.27.0 on crates.io](https://crates.io/crates/seiza-analysis/0.27.0),
+published from [the Seiza 0.72.0 release commit](https://github.com/theatrus/seiza/tree/cc057e08434f27a3335203cdf9c6dc3125c206f7/seiza-analysis).
+The Apache 2.0 license is included.
 
-This copy adds `analyze_with_progress`, phase/frame counters and cooperative
-cancellation checkpoints to the original calculation. `analyze` retains its
-original signature and behavior through a no-op observer. No scientific formulas,
-sampling, ordering, admission criteria or report schema are changed. The original
-source files and integration tests are retained. The standalone Cargo manifest
-uses this workspace's pinned dependencies.
+The local changes to `src/lib.rs` add `analyze_with_progress`, progress counters
+and cooperative cancellation checkpoints around the original calculation.
+`analyze` calls the same routine with a no-op observer. The manifest uses the
+Windows workspace's published dependencies, and the tests include the published
+project analysis suite.
 
-Cancellation is checked before discovery/each frame, after reading, after
-measurement, after registration/sampling and at each depth-replay frame. A
-currently executing decoder/detector/registrar call finishes before stopping.
-Temporary sample files are released by Rust ownership on every cancellation.
+Checkpoints cover discovery, reading, detector measurement, registration and
+sampling, and depth replay. A decoder, detector, or registrar finishes its
+current operation before stopping. Rust drops temporary samples on return.
 
 The Windows adapter provides the host callback ABI in
 `rust/seiza-platform/src/analysis.rs`. Remove this local override when upstream
-offers an equivalent progress/cancellation API. Packaging includes this notice;
-the upstream revision alone is not a claim that this crate is unmodified.
+offers an equivalent progress and cancellation API. The portable ZIP includes
+this notice and records the patch in `seiza-build-info.json`.

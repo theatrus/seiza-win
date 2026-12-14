@@ -160,7 +160,7 @@ internal sealed class ParallaxSession : INotifyPropertyChanged, IDisposable
             Directory.CreateDirectory(_directory);
             if (ImageFileService.IsAstronomyImage(_sourcePath))
             {
-                RenderedImage16Data source = await Task.Run(() => SeizaCore.Render16(_sourcePath, _processing));
+                RenderedImage16Data source = await ImageRenderService.Render16Async(_sourcePath, _processing);
                 StorageFile file = await StorageFile.GetFileFromPathAsync(CreateSnapshotPath());
                 await ImageExportService.Save16Async(source, new(file, new(ImageExportFormat.Png, ImageExportBitDepth.Sixteen, false)));
                 Width = source.Width; Height = source.Height;
@@ -188,13 +188,17 @@ internal sealed class ParallaxSession : INotifyPropertyChanged, IDisposable
     private string SnapshotPath => Path.Combine(_directory, "source.png");
     private string CreateSnapshotPath() { using (File.Create(SnapshotPath)) { } return SnapshotPath; }
 
-    public void Edit(Action<ParallaxComposition> edit)
+    public void Edit(Action<ParallaxComposition> edit, ParallaxComposition? continueUndoFrom = null)
     {
         if (_closed || IsBusy) return;
         ParallaxComposition previous = Composition, updated = previous.DeepClone();
         edit(updated);
         if (previous.ContentEquals(updated)) return;
-        _undo.Add(previous); if (_undo.Count > 100) _undo.RemoveAt(0);
+        if (!ReferenceEquals(previous, continueUndoFrom))
+        {
+            _undo.Add(previous);
+            if (_undo.Count > 100) _undo.RemoveAt(0);
+        }
         _redo.Clear(); Composition = updated;
         _protectedInputHistory.Remember(ParallaxInputPaths.FromComposition(updated));
         Invalidate(!previous.Scene.ContentEquals(updated.Scene));
@@ -793,7 +797,15 @@ internal sealed class ParallaxSession : INotifyPropertyChanged, IDisposable
         finally { if (!retained) video?.Dispose(); }
     }
 
-    public async Task DownloadCatalogsAsync() => await _catalogs.StartParallaxSetupAsync();
+    public async Task DownloadCatalogsAsync()
+    {
+        if (!_catalogs.CanStartSetup) return;
+        Error = null;
+        await _catalogs.StartParallaxSetupAsync();
+        if (_closed) return;
+        Error = _catalogs.SetupErrorMessage;
+        Notify();
+    }
     private void RefreshDocumentSolution()
     {
         if (_closed || IsBusy) return;

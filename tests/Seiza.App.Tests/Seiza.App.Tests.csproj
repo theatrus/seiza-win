@@ -11,6 +11,36 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\Seiza.App\Services\StretchPreviewScheduler.cs" Link="Services/StretchPreviewScheduler.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\AiProcessingService.cs" Link="Services/AiProcessingService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\ImageRenderService.cs" Link="Services/ImageRenderService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\ImageRenderGate.cs" Link="Services/ImageRenderGate.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\RestorationService.cs" Link="Services/RestorationService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\RestorationRuntime.cs" Link="Services/RestorationRuntime.cs" />
+    <Compile Include="..\..\src\Seiza.App\Interop\NativeMethods.Restoration.cs" Link="Interop/NativeMethods.Restoration.cs" />
+
+    <Compile Include="..\..\src\Seiza.App\Models\AiProcessing.cs" Link="Models\AiProcessing.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\ProcessingResultCache.cs" Link="Services\ProcessingResultCache.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Seiza.App\Interop\NativeMethods.ImageIo.cs" Link="Interop\NativeMethods.ImageIo.cs" />
+    <Compile Include="..\..\src\Seiza.App\Models\ImageSourceData.cs" Link="Models\ImageSourceData.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\ImageSourceService.cs" Link="Services\ImageSourceService.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Seiza.App\Services\FlatInspectionService.cs" Link="Services\FlatInspectionService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Models\CalibrationStackReadiness.cs" Link="Models\CalibrationStackReadiness.cs" />
+    <Compile Include="..\..\src\Seiza.App\Models\CalibrationLibrary.cs" Link="Models\CalibrationLibrary.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\CalibrationLibraryService.cs" Link="Services\CalibrationLibraryService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\CalibrationLibraryPreferencesStore.cs" Link="Services\CalibrationLibraryPreferencesStore.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\StackInputRouting.cs" Link="Services\StackInputRouting.cs" />
+
+    <Compile Include="..\..\src\Seiza.App\Models\CalibrationQuality.cs" Link="Models\CalibrationQuality.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\CalibrationCoreCapabilities.cs" Link="Services\CalibrationCoreCapabilities.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\CalibrationQualityService.cs" Link="Services\CalibrationQualityService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\FlatGroupPolicyService.cs" Link="Services\FlatGroupPolicyService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Interop\NativeMethods.CalibrationSessions.cs" Link="Interop\NativeMethods.CalibrationSessions.cs" />
+    <Content Include="Fixtures\CalibrationParity\*.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\src\Seiza.App\Services\CommandLineActivationRelay.cs" Link="Services\CommandLineActivationRelay.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ProjectAnalysisService.cs" Link="Services\ProjectAnalysisService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ProjectAnalysisProgress.cs" Link="Services\ProjectAnalysisProgress.cs" />
@@ -45,6 +75,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\Seiza.App\Models\ImageBrowserGrouping.cs" Link="Models\ImageBrowserGrouping.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ImageDirectoryScanner.cs" Link="Services\ImageDirectoryScanner.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\StackFrameImport.cs" Link="Services\StackFrameImport.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ImageFileTypes.cs" Link="Services\ImageFileTypes.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\NaturalStringComparer.cs" Link="Services\NaturalStringComparer.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\WindowLifetimeRegistry.cs" Link="Services\WindowLifetimeRegistry.cs" />
@@ -98,9 +129,12 @@
     <Compile Include="..\..\src\Seiza.App\Models\StarAnalysisOptions.cs" Link="Models\StarAnalysisOptions.cs" />
     <Compile Include="..\..\src\Seiza.App\Models\SeizaJsonSerializerContext.cs" Link="Models\SeizaJsonSerializerContext.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\AtomicOutputFile.cs" Link="Services\AtomicOutputFile.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\ProcessingSidecarService.cs" Link="Services\ProcessingSidecarService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\PreviousImageCache.cs" Link="Services\PreviousImageCache.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\CalibrationPreparationService.cs" Link="Services\CalibrationPreparationService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\CalibrationCachePaths.cs" Link="Services\CalibrationCachePaths.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\CalibrationService.cs" Link="Services\CalibrationService.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\CalibrationMasterExport.cs" Link="Services\CalibrationMasterExport.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\CalibrationMatchingService.cs" Link="Services\CalibrationMatchingService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ImageStackCheckpointWriter.cs" Link="Services\ImageStackCheckpointWriter.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ImageStackExportSnapshot.cs" Link="Services\ImageStackExportSnapshot.cs" />

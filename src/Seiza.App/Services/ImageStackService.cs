@@ -1,9 +1,49 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Seiza.App.Interop;
 using Seiza.App.Models;
 
 namespace Seiza.App.Services;
 
-internal static class ImageStackService
+internal static partial class ImageStackService
 {
+    [LibraryImport("seiza_cabi", EntryPoint = "seiza_stack_mosaic_order_json", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint MosaicOrder(string paths, out nint error);
+
+    [LibraryImport("seiza_cabi", EntryPoint = "seiza_read_capture_time_json", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint CaptureTime(string path, out nint error);
+
+    internal static string[] OrderMosaicInputs(IReadOnlyList<string> inputs, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string[] paths = inputs.Select(Path.GetFullPath).ToArray();
+        string json = JsonSerializer.Serialize(paths, SeizaJsonSerializerContext.Default.StringArray);
+        nint result;
+        nint error;
+        try
+        {
+            result = MosaicOrder(json, out error);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // The published core exposes only the single-file header reader.
+            return paths.OrderByDescending(path =>
+            {
+                token.ThrowIfCancellationRequested();
+                nint value = CaptureTime(path, out nint failure);
+                if (value == 0) throw NativeString.TakeError(failure, $"Could not read capture time for {path}.");
+                if (failure != 0) NativeMethods.FreeString(failure);
+                using var doc = JsonDocument.Parse(NativeString.TakeOwned(value, string.Empty));
+                return doc.RootElement.GetProperty("captureTime").GetString();
+            }, StringComparer.Ordinal).ThenBy(path => path, StringComparer.Ordinal).ToArray();
+        }
+        if (result == 0) throw NativeString.TakeError(error, "Could not order mosaic lights.");
+        if (error != 0) NativeMethods.FreeString(error);
+        using var order = JsonDocument.Parse(NativeString.TakeOwned(result, string.Empty));
+        token.ThrowIfCancellationRequested();
+        return order.RootElement.EnumerateArray().Select(index => paths[index.GetInt32()]).ToArray();
+    }
+
     public static async Task<ImageStackBatchResult> StackBatchAsync(
         IReadOnlyList<ImageStackJob> jobs,
         IProgress<ImageStackProgress>? progress,
@@ -82,6 +122,20 @@ internal static class ImageStackService
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (request.Options.CanvasMode == StackCanvasMode.Expanded)
+        {
+            progress?.Invoke(new ImageStackProgress(ImageStackProgressPhase.Preparing,
+                "Ordering mosaic lights by capture time...", 0, request.Inputs.Count, 0, 0));
+            // The detector samples by index. Plan and push this same sequence.
+            string[] paths = await Task.Run(() => OrderMosaicInputs(request.Inputs, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+            ImageStackOptions options = request.Options.Copy();
+            options.LearnDefects = options.LearnDefects && paths.Length >= 3 &&
+                request.LibraryPlan is null && request.Calibration.DarkPath is null;
+            request = request with { Inputs = paths, Options = options };
+            if (request.MosaicReferencePath is string anchor)
+                request = request with { Inputs = request.InputsStartingWith(Path.GetFullPath(anchor)) };
+        }
         progress?.Invoke(new ImageStackProgress(
             ImageStackProgressPhase.Preparing,
             request.Options.LearnDefects ? "Learning sensor defects from dithered lights…" : "Opening reference image…",
@@ -90,6 +144,13 @@ internal static class ImageStackService
             0,
             0));
 
+        LibraryPreparedPlan? plan = request.LibraryPlan;
+        if (plan is not null)
+        {
+            await Task.Run(() => CalibrationLibraryService.Verify(plan.Review.Sources), cancellationToken).ConfigureAwait(false);
+            if (request.Options.LearnDefects)
+                throw new InvalidOperationException("Turn off learned sensor defects when using graded per-light calibration.");
+        }
         ImageStackOptions preparedOptions = await StackDefectService.PrepareAsync(request.Inputs,
             request.Options, request.Calibration, cancellationToken).ConfigureAwait(false);
         ImageStackSession opened;
@@ -99,7 +160,36 @@ internal static class ImageStackService
             progress?.Invoke(new ImageStackProgress(ImageStackProgressPhase.Preparing,
                 "Planning expanded mosaic canvas…", 0, request.Inputs.Count, 0, 0));
             opened = await ImageStackSession.OpenExpandedAsync(request.Inputs, preparedOptions,
-                request.Calibration, cancellationToken).ConfigureAwait(false);
+                request.Calibration, plan, cancellationToken).ConfigureAwait(false);
+        }
+        else if (plan is not null)
+        {
+            ImageStackSession? selected = null;
+            var failures = new List<string>();
+            string[] candidates = request.ChannelReferenceCandidates.Count > 0 ? request.ChannelReferenceCandidates.ToArray() : [request.Inputs[0]];
+            foreach (string candidate in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                plan.VerifyActive(candidate);
+                LibraryFileSession fileSession = plan.Session(candidate);
+                try
+                {
+                    if (request.AlignmentReferencePath is string geometry)
+                    {
+                        ImageStackReferenceOpenResult result = await ImageStackSession.OpenWithReferenceImageAsync(
+                            geometry, [candidate], preparedOptions, fileSession.Calibration, fileSession, cancellationToken).ConfigureAwait(false);
+                        selected = result.Session;
+                        referenceSelection = new(1, Array.IndexOf(candidates, candidate), candidate,
+                            candidates.Take(Array.IndexOf(candidates, candidate)).Select((p, i) => new StackAlignmentReferenceSkip(i, p, failures[i])).ToArray());
+                    }
+                    else selected = await ImageStackSession.OpenAsync(candidate, preparedOptions, fileSession.Calibration,
+                        fileSession, cancellationToken).ConfigureAwait(false);
+                    break;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e) { failures.Add(e.Message); }
+            }
+            opened = selected ?? throw new SeizaCoreException("Could not open a calibrated reference. " + string.Join(" ", failures));
         }
         else if (request.AlignmentReferencePath is string alignmentPath)
         {
@@ -121,7 +211,7 @@ internal static class ImageStackService
         }
         await using ImageStackSession session = opened;
         string[] orderedInputs = request.InputsStartingWith(
-            referenceSelection?.ChannelReferencePath ?? request.Inputs[0]);
+            referenceSelection?.ChannelReferencePath ?? opened.SelectedReferencePath ?? request.Inputs[0]);
         bool referenceIntegrated = request.AlignmentReferencePath is null && preparedOptions.CanvasMode != StackCanvasMode.Expanded;
 
         var dispositions = new List<ImageStackDisposition>(request.Inputs.Count - 1);
@@ -157,7 +247,8 @@ internal static class ImageStackService
         {
             cancellationToken.ThrowIfCancellationRequested();
             string path = orderedInputs[index];
-            ImageStackPushResult push = await session.PushFrameAsync(path, cancellationToken)
+            ImageStackPushResult push = await (plan is null ? session.PushFrameAsync(path, cancellationToken)
+                : session.PushCalibratedFrameAsync(path, plan, preparedOptions.CanvasMode == StackCanvasMode.Expanded, cancellationToken))
                 .ConfigureAwait(false);
             dispositions.Add(push.Disposition);
             if (push.NativeFailure)
@@ -190,6 +281,7 @@ internal static class ImageStackService
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (plan is not null) await Task.Run(() => CalibrationLibraryService.Verify(plan.Review.Sources), cancellationToken).ConfigureAwait(false);
         counts = await session.GetCountsAsync(cancellationToken).ConfigureAwait(false);
         if (counts.AcceptedFrames <= 1)
         {
@@ -257,7 +349,15 @@ internal static class ImageStackService
                     snrWarning,
                     transientNote,
                     referenceSelection,
-                    session.CanvasNote);
+                    session.CanvasNote is string note
+                        ? $"{note} " +
+                          (request.MosaicReferencePath is null
+                              ? $"Newest first, starting with {Path.GetFileName(orderedInputs[0])}. "
+                              : $"Using {Path.GetFileName(orderedInputs[0])} as the mosaic reference. ") +
+                          (preparedOptions.LearnedDefects is JsonElement map
+                              ? $"Learned {map.GetProperty("pixels").GetArrayLength():N0} sensor defects from {map.GetProperty("frames").GetInt32()} lights."
+                              : "Defect learning off.")
+                        : null);
             }
         }
         finally

@@ -32,6 +32,9 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --all --check
 
+      - name: Test native archive staging
+        run: .\scripts\test-native-test-manifest.ps1
+
       - name: Test Rust core
         run: .\scripts\build-rust.ps1 -Configuration Release -Test
 
@@ -55,10 +58,20 @@ jobs:
       # which is the budget releases depend on. Authenticode is applied by
       # release.yml alone.
       - name: Build all-users MSI
-        run: dotnet build packaging\windows\Seiza.App.wixproj -c Release -p:SeizaVersion=0.8.8
+        run: dotnet build packaging\windows\Seiza.App.wixproj -c Release -p:SeizaVersion=0.10.2
+
+      - name: Package the portable Windows build
+        if: github.event_name == 'pull_request'
+        run: .\scripts\build-portable.ps1 -UseExistingPublish
+
+      - name: Test native loading without the VC++ runtime
+        run: .\.github\scripts\test-windows-native-loader.ps1 -Directory .\artifacts\publish\win-x64 -Msi .\dist\seiza-0.10.2-windows-x86_64.msi
+
+      - name: Test inference through the packaged ONNX Runtime
+        run: python .github/scripts/test-windows-model-runtime.py --directory artifacts/publish/win-x64
 
       - name: Verify installer Finish launch action
-        run: .\.github\scripts\test-windows-installer-launch.ps1 -Msi .\dist\seiza-0.8.8-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-installer-launch.ps1 -Msi .\dist\seiza-0.10.2-windows-x86_64.msi
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
@@ -67,5 +80,20 @@ jobs:
           path: dist/*.msi
           if-no-files-found: error
 
+      - name: Upload portable Windows build
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: seiza-windows-portable
+          path: |
+            dist/seiza-analysis-portable-win-x64-*.zip
+            dist/seiza-analysis-portable-win-x64-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
       - name: Smoke-test Windows installer
-        run: .\.github\scripts\test-windows-installer.ps1 -Msi .\dist\seiza-0.8.8-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-installer.ps1 -Msi .\dist\seiza-0.10.2-windows-x86_64.msi
+
+      - name: Reject upgrades when the previous uninstall fails
+        run: .\.github\scripts\test-windows-installer-upgrade.ps1 -Msi .\dist\seiza-0.10.2-windows-x86_64.msi

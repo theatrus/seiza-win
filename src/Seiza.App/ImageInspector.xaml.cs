@@ -34,10 +34,25 @@ public sealed partial class ImageInspector : UserControl
     public ImageInspector()
     {
         InitializeComponent();
+        InspectorSections.Children.Insert(0, FlatInspection);
+        InspectorSections.Children.Insert(1, SourcePixels);
+    }
+
+    internal FlatInspectionControl FlatInspection { get; } = new();
+    internal SourcePixelControl SourcePixels { get; } = new();
+
+    internal void ShowSourceCommentary(ImageSourceHeader? header)
+    {
+        if (header is null) return;
+        foreach (string line in header.History) _allHeaders.Add(new("HISTORY", line));
+        foreach (string line in header.Comments) _allHeaders.Add(new("COMMENT", line));
+        ApplyHeaderFilter();
     }
 
     public void ClearMetadata()
     {
+        FlatInspection.SetSource(null);
+        SourcePixels.SetSource(null);
         ImageDetails.Clear();
         SidebarAnalyzeStarsButton.IsEnabled = false;
         _allHeaders.Clear();
@@ -70,6 +85,8 @@ public sealed partial class ImageInspector : UserControl
                 ? current.Type.Title()
                 : $"{processing.StretchStack.Stages.Count} stages · {current.Type.Title()}";
             ImageDetails.Add(new("Stretch", stretch));
+            if (processing.Ai is { } ai)
+                ImageDetails.Add(new("AI noise reduction", $"Grain {ai.High:P0} · mottle {ai.Low:P0}"));
             if (SupportsColorStretch(metadata))
             {
                 ImageDetails.Add(new("Color", current.ColorStrategy.Title()));

@@ -11,12 +11,20 @@ namespace Seiza.App;
 
 public sealed partial class ImageStackWindow : Window, IDisposable
 {
-    private readonly IReadOnlyList<StackFrameChoice> _frames;
+    private StackFrameChoice[] _frames;
+    private string[] _sourcePaths;
+    private IReadOnlyDictionary<string, string?> _filterNames = new Dictionary<string, string?>();
+    private readonly List<string> _providedCalibration = [];
+    private readonly CancellationTokenSource _routingCancellation = new();
+    private bool _routing = true;
+    private readonly GradedCalibrationControl _graded = new();
+    private readonly TabView _setupTabs = new() { IsAddTabButtonVisible = false, CanDragTabs = false, CanReorderTabs = false };
     private readonly string? _browserRoot;
     private readonly Func<bool> _useGpuSetting;
     private readonly Func<int?> _gpuMemorySetting;
     private readonly string _sharedAlignmentHint;
     private readonly Dictionary<string, string> _referencePaths = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _mosaicReferencePaths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string[]> _rankedReferencePaths = new(StringComparer.Ordinal);
     private readonly TaskCompletionSource<ImageStackBatchResult?> _completion = new(
         TaskCreationOptions.RunContinuationsAsynchronously);
@@ -46,8 +54,18 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         _useGpuSetting = useGpuSetting ?? (() => CatalogSettingsStore.LoadUseGpuForStacking());
         _gpuMemorySetting = gpuMemorySetting ?? (() => CatalogSettingsStore.LoadStackingGpuMemoryMib());
         InitializeComponent();
+        // Use model doubles rather than single-precision XAML literals.
+        var defaults = new ImageStackOptions();
+        DriftFractionBox.Value = defaults.MaximumDriftFraction;
+        MinimumOverlapBox.Value = defaults.MinimumOverlap;
+        BuildSetupTabs();
+        GradedCalibrationHost.Children.Add(_graded);
+        GradedCalibrationHost.Children.Add(_graded.SettingsView);
+        _graded.StateChanged += (_, _) => { if (!_closed && !_initializing) UpdateOptionsAndValidation(); };
+        _graded.ReviewRequested += (_, _) => _setupTabs.SelectedIndex = 3;
+        _graded.ReturnToStackRequested += (_, _) => _setupTabs.SelectedIndex = 0;
         _browserRoot = browserRoot;
-        MinimumWeightBox.Value = new ImageStackOptions().MinimumWeight;
+        MinimumWeightBox.Value = defaults.MinimumWeight;
         SharedAlignmentToggle.IsEnabled = StackingCoreCapabilities.Current.SupportsReferenceImage;
         _sharedAlignmentHint = StackingCoreCapabilities.Current.SupportsReferenceImage
             ? StackingCoreCapabilities.Current.SupportsReferenceImageCandidates
@@ -64,6 +82,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(path => new StackFrameChoice(path, ImageStackFrameLabel.DisplayName(path, _browserRoot)))
             .ToArray();
+        _sourcePaths = _frames.Select(f => f.Path).ToArray();
         FrameList.ItemsSource = _frames;
         foreach (StackFrameChoice frame in _frames)
         {
@@ -72,7 +91,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(StackTitleBar);
-        AppWindow.SetIcon("Assets/AppIcon.ico");
+        WindowIcon.Apply(AppWindow);
         AppWindow.IsShownInSwitchers = false;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -96,7 +115,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
 
     private bool SplitsOutput => _groups.Count > 1;
 
-    private void ContentRoot_Loaded(object sender, RoutedEventArgs e)
+    private async void ContentRoot_Loaded(object sender, RoutedEventArgs e)
     {
         if (_loaded)
         {
@@ -107,12 +126,66 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         RectInt32 workArea = display.WorkArea;
         double scale = ContentRoot.XamlRoot.RasterizationScale;
         int margin = Math.Max(24, (int)Math.Round(24 * scale));
-        int width = Math.Min((int)Math.Round(720 * scale), workArea.Width - (margin * 2));
+        int width = Math.Min((int)Math.Round(1040 * scale), workArea.Width - (margin * 2));
         int height = Math.Min((int)Math.Round(860 * scale), workArea.Height - (margin * 2));
         int x = workArea.X + workArea.Width - width - margin;
         int y = workArea.Y + ((workArea.Height - height) / 2);
         AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
+        try
+        {
+            StackInputRoutingResult routed = await StackInputRouting.RouteAsync(_sourcePaths, _routingCancellation.Token);
+            if (_closed) return;
+            _inputKind = routed.Kind;
+            _initializing = true;
+            _frames = routed.Lights.Select(p => new StackFrameChoice(p, ImageStackFrameLabel.DisplayName(p, _browserRoot))).ToArray();
+            FrameList.ItemsSource = _frames;
+            foreach (var frame in _frames) FrameList.SelectedItems.Add(frame);
+            _providedCalibration.AddRange(routed.Calibration);
+            _filterNames = routed.Filters;
+            if (_providedCalibration.Count > 0) CalibrationSourcePicker.SelectedIndex = 1;
+            SetImportNotes(string.Join(Environment.NewLine, routed.Notes));
+            RenderProvidedCalibration();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
+        {
+            if (!_closed) SetImportNotes(exception.Message, expand: true);
+        }
+        finally
+        {
+            _routing = false; _initializing = false;
+            if (!_closed) RefreshGroupsAndValidation();
+        }
     }
+
+    private void BuildSetupTabs()
+    {
+        ConfigurationPanel.Children.Clear();
+        ConfigurationPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        ConfigurationPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        void Page(string title, params UIElement[] children)
+        {
+            var panel = new StackPanel { Spacing = 12, Padding = new Thickness(0, 12, 12, 12) };
+            foreach (UIElement child in children) panel.Children.Add(child);
+            _setupTabs.TabItems.Add(new TabViewItem { Header = title, IsClosable = false, Content = new ScrollViewer
+                { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } });
+        }
+        _addLightFrames = StackFramePicker.CreateButton("Add frames", AddFramesAsync);
+        StackInputActions.Children.Add(_addLightFrames);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(RoutingNotes, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        Page("Stack", StackSummaryCard, CalibrationSummaryCard, StackModeCard, FrameOptionsCard, SplitOutputPanel);
+        UIElement calibrationContent = (UIElement)CalibrationExpander.Content;
+        CalibrationExpander.Content = null;
+        Page("Calibration", calibrationContent);
+        Page("Processing", ReferenceOptionsCard, ProcessingOptionsCard, RegistrationLimitsExpander);
+        _setupTabs.TabItems.Add(new TabViewItem { Header = "Review", IsClosable = false, Content = _graded.ReviewView });
+        CalibrationSummaryHost.Children.Add(_graded.SummaryView);
+        ConfigurationPanel.Children.Add(_setupTabs);
+        Grid.SetRow(ValidationInfoBar, 1);
+        ConfigurationPanel.Children.Add(ValidationInfoBar);
+    }
+
+    private void CalibrationSettings_Click(object sender, RoutedEventArgs e) => _setupTabs.SelectedIndex = 1;
 
     private void SelectAll_Click(object sender, RoutedEventArgs e)
     {
@@ -157,10 +230,10 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         SkyPanelReview.Children.Clear();
         SkyPanelReview.Visibility = Visibility.Collapsed;
         FrameList.Visibility = Visibility.Visible;
-        LightSelectionTitle.Text = "Light frames — select inputs";
+        LightSelectionTitle.Text = "Selected light frames";
         SkyGroupingControls.Visibility = SkyGroupingToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
         SkyGroupingStatus.Text = "Uses your installed plate-solving catalogs. No source files are changed.";
-        SolvePanelsButton.Content = "Solve and group selected lights";
+        SolvePanelsButton.Content = "Analyze panels";
         RefreshGroupsAndValidation();
     }
 
@@ -204,7 +277,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     {
         _skyAnalysis = analysis;
         _skyInputs = inputs;
-        SolvePanelsButton.Content = "Re-solve inputs and reset panel selection";
+        SolvePanelsButton.Content = "Analyze panels again";
         // Applying a complete analysis is atomic: cancellation never leaves a
         // partially solved selection eligible for stacking.
         _initializing = true;
@@ -310,29 +383,40 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private void RefreshGroupsAndValidation()
     {
         IReadOnlyList<string> selected = SelectedPaths;
-        bool hasMultipleFilters = ImageStackGrouping.HasMultipleDetectedFilters(selected);
+        bool hasMultipleFilters = ImageStackGrouping.HasMultipleDetectedFilters(selected, _filterNames);
         SplitByFilterToggle.IsEnabled = hasMultipleFilters;
+        SplitByFilterToggle.Visibility = hasMultipleFilters ? Visibility.Visible : Visibility.Collapsed;
+        FilterHintText.Visibility = hasMultipleFilters ? Visibility.Visible : Visibility.Collapsed;
         // Keep the user's split preference while temporarily selecting no
         // lights or one filter. All/None must not silently turn splitting off.
         FilterHintText.Text = hasMultipleFilters
-            ? "Multiple filename filters were detected. Split mode creates one registered FITS stack for each filter."
-            : "Include at least two detected filename filters to create separate filter stacks.";
+            ? "Filters from image headers, with filename fallback, create separate outputs."
+            : "";
 
         _groups = SkyGroupingToggle.IsOn && _skyAnalysis is not null
-            ? _skyAnalysis.SelectedGroups(selected, SplitByFilterToggle.IsOn)
-            : ImageStackGrouping.Groups(selected, SplitByFilterToggle.IsOn);
+            ? _skyAnalysis.SelectedGroups(selected, SplitByFilterToggle.IsOn, _filterNames)
+            : ImageStackGrouping.Groups(selected, SplitByFilterToggle.IsOn, _filterNames);
         SkyOutputSummary.Visibility = SkyGroupingToggle.IsOn && _skyAnalysis is not null ? Visibility.Visible : Visibility.Collapsed;
         SkyOutputSummary.Text = $"{selected.Count} lights selected → {_groups.Count} output(s). " +
             string.Join("; ", _groups.Take(8).Select(group => $"{group.Title}: {group.Inputs.Count} lights")) +
             (_groups.Count > 8 ? "; …" : string.Empty) + ". Removing a connecting panel can split a sky field into separate outputs.";
+        LightCountText.Text = _routing ? "Light frames: reading images…" : $"Light frames: {selected.Count} of {_frames.Length} selected";
+        SourceFoldersText.Text = string.Join(Environment.NewLine, _frames.Select(frame => Path.GetDirectoryName(frame.Path)).Distinct(StringComparer.OrdinalIgnoreCase));
+        SourceFoldersExpander.Visibility = _frames.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        int outputCount = _groups.Count(group => group.Inputs.Count > 0);
+        OutputCountText.Text = outputCount == 0 ? "Planned outputs: none" :
+            $"Planned outputs: {outputCount} FITS {(outputCount == 1 ? "file" : "files")}";
         SplitOutputPanel.Visibility = SplitsOutput ? Visibility.Visible : Visibility.Collapsed;
-        BuildReferenceControls();
+        // The provisional file order can differ from the routed mosaic anchor.
+        if (!_routing) BuildReferenceControls();
         UpdateOptionsAndValidation();
     }
 
     private void BuildReferenceControls()
     {
         ReferencePanel.Children.Clear();
+        bool expanded = SelectedTag(CanvasModePicker) == "Expanded";
+        var references = expanded ? _mosaicReferencePaths : _referencePaths;
         foreach (ImageStackGroup group in _groups)
         {
             var row = new Grid { ColumnSpacing = 12 };
@@ -347,6 +431,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             StackFrameChoice[] choices = group.Inputs
                 .Select(path => new StackFrameChoice(path, ImageStackFrameLabel.DisplayName(path, _browserRoot)))
                 .ToArray();
+            if (expanded)
+                choices = [new StackFrameChoice(string.Empty, "Newest exposure (default)"), .. choices];
             var picker = new ComboBox
             {
                 ItemsSource = choices,
@@ -355,14 +441,14 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 Tag = group.Id,
             };
             Grid.SetColumn(picker, 1);
-            string preferred = _referencePaths.GetValueOrDefault(group.Id)
-                ?? (group.Inputs.Count > 0 ? group.Inputs[0] : string.Empty);
+            string preferred = references.GetValueOrDefault(group.Id) ?? choices.FirstOrDefault()?.Path ?? string.Empty;
             picker.SelectedItem = choices.FirstOrDefault(choice =>
                 string.Equals(choice.Path, preferred, StringComparison.OrdinalIgnoreCase))
                 ?? choices.FirstOrDefault();
             if (picker.SelectedItem is StackFrameChoice selected)
             {
-                _referencePaths[group.Id] = selected.Path;
+                if (selected.Path.Length == 0) references.Remove(group.Id);
+                else references[group.Id] = selected.Path;
             }
             picker.SelectionChanged += ReferencePicker_SelectionChanged;
             row.Children.Add(picker);
@@ -374,7 +460,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     {
         if (sender is ComboBox { Tag: string groupId, SelectedItem: StackFrameChoice frame })
         {
-            _referencePaths[groupId] = frame.Path;
+            var references = SelectedTag(CanvasModePicker) == "Expanded" ? _mosaicReferencePaths : _referencePaths;
+            if (frame.Path.Length == 0) references.Remove(groupId);
+            else references[groupId] = frame.Path;
         }
     }
 
@@ -398,6 +486,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             try { MinimumOverlapBox.Value = expanded ? 0.05 : 0.60; }
             finally { _initializing = false; }
         }
+        if (!_routing) BuildReferenceControls();
         UpdateOptionsAndValidation();
     }
 
@@ -430,9 +519,10 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     {
         bool expanded = SelectedTag(CanvasModePicker) == "Expanded";
         MosaicOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        CanvasLimitBox.Visibility = AutoCanvasLimitToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         CanvasModeHelpText.Text = expanded
-            ? "Register selected lights onto one expanding canvas per output, including images from different folders. Overlapping panels can connect through other panels. Sky-panel analysis is optional; no pre-solving catalogs are required. Star registration decides which lights join."
-            : "Align and combine selected lights within a fixed reference frame. Choose Expanded mosaic to retain overlapping panels or dithered edges outside that frame.";
+            ? "Combine overlapping fields. Use the newest exposure as the default reference."
+            : "Align exposures to a reference frame.";
         SharedAlignmentToggle.IsEnabled = StackingCoreCapabilities.Current.SupportsReferenceImage &&
             (!expanded || SharedAlignmentToggle.IsOn);
         ChooseAlignmentReferenceButton.IsEnabled = !expanded;
@@ -465,6 +555,19 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             ? Visibility.Visible
             : Visibility.Collapsed;
         bool automaticCalibration = SelectedTag(CalibrationSourcePicker) == "Automatic";
+        LearnDefectsToggle.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        MosaicDefectsToggle.IsEnabled = CanLearnMosaicDefects(automaticCalibration);
+        _graded.SummaryView.Visibility = automaticCalibration ? Visibility.Visible : Visibility.Collapsed;
+        int masters = new[] { _calibration.BiasPath, _calibration.DarkPath, _calibration.FlatPath }.Count(p => p is not null);
+        MasterCountText.Visibility = automaticCalibration ? Visibility.Collapsed : Visibility.Visible;
+        MasterCountText.Text = masters == 0 ? "Masters: none" : $"Masters: {masters} selected";
+        CalibrationSettingsButton.Content = automaticCalibration ? "Calibration settings…" : "Add calibration…";
+        CalibrationSettingsButton.Visibility = automaticCalibration
+            ? (_graded.AnalysisError is not null || (_graded.IsCurrent && _graded.Review!.Missing.Any(m => m)) ||
+               (_calibrationLibraryPath is null && _providedCalibration.Count == 0) ? Visibility.Visible : Visibility.Collapsed)
+            : masters == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RemoveCalibrationLibraryButton.IsEnabled = _calibrationLibraryPath is not null;
+        _graded.SetInputs(_calibrationLibraryPath, SelectedPaths, _providedCalibration, automaticCalibration && !_routing);
         ManualCalibrationPanel.Visibility = automaticCalibration
             ? Visibility.Collapsed
             : Visibility.Visible;
@@ -480,14 +583,21 @@ public sealed partial class ImageStackWindow : Window, IDisposable
 
         string? message = ValidationMessage(CreateOptions());
         if (message is not null) FooterHintText.Text = message;
-        ValidationInfoBar.Severity = InfoBarSeverity.Error;
+        ValidationInfoBar.Severity = _routing || (automaticCalibration && _graded.IsBusy) ? InfoBarSeverity.Informational : InfoBarSeverity.Error;
         ValidationInfoBar.Message = message ?? string.Empty;
         ValidationInfoBar.IsOpen = message is not null;
         StartButton.IsEnabled = !_running && !_solvingPanels && message is null;
+        _addLightFrames.IsEnabled = !_routing && !_running;
+        if (_frames.Length == 0 && !_routing)
+        {
+            ValidationInfoBar.IsOpen = false;
+            FooterHintText.Text = "Add light frames from images, a folder, or a TXT/CSV file list to get started.";
+        }
     }
 
     private string? ValidationMessage(ImageStackOptions options)
     {
+        if (_routing) return "Reading image roles before selecting lights…";
         if (SkyGroupingToggle.IsOn)
         {
             if (_skyAnalysis is null) return "Solve and review panels, or turn off optional sky-panel analysis to stack the selected lights directly.";
@@ -524,11 +634,15 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         {
             return "Enter an output base name.";
         }
-        if (SelectedTag(CalibrationSourcePicker) == "Automatic" &&
-            (string.IsNullOrWhiteSpace(_calibrationLibraryPath) ||
-             !Directory.Exists(_calibrationLibraryPath)))
+        if (SelectedTag(CalibrationSourcePicker) == "Automatic")
         {
-            return "Choose a calibration library folder.";
+            if (_calibrationLibraryPath is null && _providedCalibration.Count == 0) return "Add calibration files or choose a library folder.";
+            if (_calibrationLibraryPath is not null && !Directory.Exists(_calibrationLibraryPath)) return "The calibration folder is unavailable.";
+            if (_graded.AnalysisError is { } error) return "Calibration matching failed: " + error;
+            if (!_graded.IsCurrent) return "Matching calibration…";
+            if (options.LearnDefects) return "Turn off learned sensor defects when using graded per-light calibration.";
+            string? incomplete = CalibrationStackReadiness.ValidationMessage(_graded.Preferences.Incomplete, SelectedPaths, _graded.Review!.Missing, _groups);
+            if (incomplete is not null) return incomplete;
         }
         return options.ValidationMessage ??
             (SelectedTag(CalibrationSourcePicker) == "Automatic"
@@ -536,12 +650,15 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 : _calibration.ValidationMessage(selected));
     }
 
+    private bool CanLearnMosaicDefects(bool automaticCalibration) =>
+        !automaticCalibration && _calibration.DarkPath is null && _inputKind != StackInputKind.Panels;
+
     private ImageStackOptions CreateOptions() => new()
     {
         UseGpu = _useGpuSetting(),
         GpuMemoryMib = _gpuMemorySetting(),
         CanvasMode = SelectedTag(CanvasModePicker) == "Expanded" ? StackCanvasMode.Expanded : StackCanvasMode.Reference,
-        MaximumCanvasMegasamples = CheckedInt(CanvasLimitBox.Value),
+        MaximumCanvasMegasamples = AutoCanvasLimitToggle.IsOn ? null : CheckedInt(CanvasLimitBox.Value),
         RegistrationModel = SelectedTag(RegistrationModelPicker) switch
         {
             "Affine" => StackRegistrationModel.Affine,
@@ -574,7 +691,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             ? StackCfaIntegration.BayerDrizzle
             : StackCfaIntegration.Demosaic,
         SuppressHotPixels = SuppressHotPixelsToggle.IsOn,
-        LearnDefects = LearnDefectsToggle.IsOn,
+        LearnDefects = SelectedTag(CanvasModePicker) == "Expanded"
+            ? MosaicDefectsToggle.IsOn && CanLearnMosaicDefects(SelectedTag(CalibrationSourcePicker) == "Automatic")
+            : LearnDefectsToggle.IsOn,
         CosmeticLowSigma = CosmeticLowSigmaBox.Value,
         CosmeticHighSigma = CosmeticHighSigmaBox.Value,
         Rejection = SelectedTag(RejectionPicker) == "None"
@@ -622,8 +741,42 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         _calibrationLibraryPath = folder.Path;
         CalibrationLibraryTextBox.Text = folder.Path;
         AutomaticCalibrationHintText.Text =
-            "Masters are matched independently for each output and cached for reuse. Panels and folders within one output share the same calibration set.";
+            "The folder is scanned recursively. Calibration files remain available in the browser.";
         UpdateOptionsAndValidation();
+    }
+
+    private async void AddCalibrationFiles_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+        foreach (string extension in ImageFileTypes.AstronomyExtensions) picker.FileTypeFilter.Add(extension);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle);
+        IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
+        if (_closed) return;
+        foreach (StorageFile file in files)
+            if (!_providedCalibration.Contains(file.Path, StringComparer.OrdinalIgnoreCase)) _providedCalibration.Add(file.Path);
+        RenderProvidedCalibration(); UpdateOptionsAndValidation();
+    }
+    private void RemoveCalibrationLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        _calibrationLibraryPath = null; CalibrationLibraryTextBox.Text = "";
+        AutomaticCalibrationHintText.Text = ""; UpdateOptionsAndValidation();
+    }
+    private void RenderProvidedCalibration()
+    {
+        ProvidedCalibrationExpander.Header = $"Included calibration files ({_providedCalibration.Count})";
+        ProvidedCalibrationPanel.Children.Clear();
+        foreach (string path in _providedCalibration)
+        {
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new TextBlock { Text = path, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            var remove = new Button { Content = "Remove" };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove calibration file " + Path.GetFileName(path));
+            Grid.SetColumn(remove, 1); row.Children.Add(remove);
+            remove.Click += (_, _) => { _providedCalibration.Remove(path); RenderProvidedCalibration(); UpdateOptionsAndValidation(); };
+            ProvidedCalibrationPanel.Children.Add(row);
+        }
     }
 
     private async void ChooseBias_Click(object sender, RoutedEventArgs e) =>
@@ -643,7 +796,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             ViewMode = PickerViewMode.List,
         };
-        foreach (string extension in new[] { ".fits", ".fit", ".fts", ".xisf" })
+        foreach (string extension in ImageFileTypes.AstronomyExtensions)
         {
             picker.FileTypeFilter.Add(extension);
         }
@@ -690,7 +843,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             SuggestedStartLocation = PickerLocationId.PicturesLibrary,
             ViewMode = PickerViewMode.List,
         };
-        foreach (string extension in new[] { ".fits", ".fit", ".fts", ".xisf" })
+        foreach (string extension in ImageFileTypes.AstronomyExtensions)
         {
             picker.FileTypeFilter.Add(extension);
         }
@@ -775,8 +928,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
 
         try
         {
-            if (outputs.Values.Any(output => _frames.Any(frame => StackSourceIdentity.RefersToSameFile(output, frame.Path))))
-                throw new InvalidOperationException("An output cannot replace any input light, including excluded or unselected lights.");
+            if (outputs.Values.Any(output => _sourcePaths.Concat(_providedCalibration).Any(source => StackSourceIdentity.RefersToSameFile(output, source))))
+                throw new InvalidOperationException("An output cannot replace any input or calibration file, including excluded or unselected sources.");
             await VerifySkySourcesAsync(cancellation.Token);
             _rankedReferencePaths.Clear();
             if (AutomaticReferenceToggle.IsOn)
@@ -798,8 +951,23 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 ? _alignmentReferencePath ?? _referencePaths.GetValueOrDefault(_groups[0].Id)
                     ?? _groups[0].Inputs[0]
                 : null;
-            using BatchCalibrationPreparation prepared = await PrepareCalibrationsAsync(
-                alignmentReference, cancellation.Token);
+            LibraryPreparedPlan? libraryPlan = null;
+            if (SelectedTag(CalibrationSourcePicker) == "Automatic")
+            {
+                if (!_graded.IsCurrent || _graded.Review is not { } review) throw new InvalidOperationException("Wait for calibration matching to finish before stacking.");
+                var calibrationProgress = new Progress<LibraryProgress>(p =>
+                {
+                    if (!_closed) { ProgressMessageText.Text = "Preparing calibration: " + p.Phase.Replace('_', ' ');
+                        ProgressCountsText.Text = $"{p.Completed} / {p.Total}"; }
+                });
+                LibraryRequest execute = _graded.Request("execute", review.ReviewKey);
+                CalibrationLibraryPreferencesStore.Save(_graded.Preferences);
+                LibraryReview built = await CalibrationLibraryService.PerformAsync(execute, calibrationProgress, cancellation.Token);
+                libraryPlan = new LibraryPreparedPlan(built, execute.Lights);
+            }
+            using BatchCalibrationPreparation prepared = new(
+                _groups.ToDictionary(g => g.Id, _ => libraryPlan is null ? _calibration.Copy() : new ImageStackCalibration()),
+                libraryPlan?.Review.Warnings ?? [], []);
             FlatQualityReview[] reviews = prepared.Results.SelectMany(result => result.FlatQualityReviews).ToArray();
             if ((prepared.Warnings.Count > 0 || reviews.Length > 0) &&
                 !await ConfirmCalibrationWarningsAsync(prepared.Warnings, reviews))
@@ -817,11 +985,16 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             var jobs = new List<ImageStackJob>(_groups.Count);
             foreach (ImageStackGroup group in _groups)
             {
-                string reference = _referencePaths.GetValueOrDefault(group.Id) ?? group.Inputs[0];
+                bool expanded = options.CanvasMode == StackCanvasMode.Expanded;
+                var references = expanded && !AutomaticReferenceToggle.IsOn ? _mosaicReferencePaths : _referencePaths;
+                string? chosenReference = references.GetValueOrDefault(group.Id);
+                string reference = chosenReference ?? group.Inputs[0];
                 string[] orderedInputs = new[] { reference }
                     .Concat(group.Inputs.Where(path =>
                         !string.Equals(path, reference, StringComparison.OrdinalIgnoreCase)))
                     .ToArray();
+                if (libraryPlan is not null) orderedInputs = libraryPlan.Inputs(orderedInputs, _graded.Preferences.Incomplete == "exclude");
+                if (orderedInputs.Length < 2) throw new InvalidOperationException($"{group.Title} needs two usable lights after calibration exclusions.");
                 jobs.Add(new ImageStackJob(
                     group,
                     new ImageStackRequest(
@@ -830,10 +1003,16 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                         options,
                         prepared.ByGroup[group.Id])
                     {
+                        LibraryPlan = libraryPlan,
+                        MosaicReferencePath = expanded && chosenReference is not null
+                            ? orderedInputs.FirstOrDefault(path => LiveStackPath.Equals(path, chosenReference))
+                            : null,
                         AlignmentReferencePath = alignmentReference,
                         ChannelReferenceCandidates = alignmentReference is not null && AutomaticReferenceToggle.IsOn &&
                             StackingCoreCapabilities.Current.SupportsReferenceImageCandidates
-                            ? _rankedReferencePaths.GetValueOrDefault(group.Id) ?? [reference]
+                            ? (_rankedReferencePaths.GetValueOrDefault(group.Id) ?? [reference])
+                                .Where(p => libraryPlan is null || _graded.Preferences.Incomplete != "exclude" || !libraryPlan.Review.Missing[libraryPlan.Index(p)])
+                                .Select(p => libraryPlan is null ? p : libraryPlan.Review.Paths[libraryPlan.Index(p)]).ToArray()
                             : [],
                     }));
             }
@@ -903,122 +1082,6 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         token.ThrowIfCancellationRequested();
     }
 
-    private async Task<BatchCalibrationPreparation> PrepareCalibrationsAsync(
-        string? alignmentReferencePath,
-        CancellationToken cancellationToken)
-    {
-        if (SelectedTag(CalibrationSourcePicker) != "Automatic")
-        {
-            return new BatchCalibrationPreparation(
-                _groups.ToDictionary(
-                    group => group.Id,
-                    _ => _calibration.Copy(),
-                    StringComparer.Ordinal),
-                [],
-                []);
-        }
-
-        string libraryPath = Path.GetFullPath(_calibrationLibraryPath!);
-        var quality = FlatQualityOptions.ReadOptions();
-        quality.Validate();
-        string cacheDirectory = CalibrationCachePaths.ForLibrary(libraryPath);
-        var service = new CalibrationPreparationService();
-        var calibrations = new Dictionary<string, ImageStackCalibration>(StringComparer.Ordinal);
-        var warnings = new List<string>();
-        var results = new List<CalibrationPreparationResult>();
-        var protectedMasterPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (alignmentReferencePath is not null)
-        {
-            protectedMasterPaths.Add(Path.GetFullPath(alignmentReferencePath));
-        }
-        try
-        {
-            for (int index = 0; index < _groups.Count; index++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                ImageStackGroup group = _groups[index];
-                string referencePath =
-                    _referencePaths.GetValueOrDefault(group.Id) ?? group.Inputs[0];
-                ProgressMessageText.Text = $"{group.Title}: inspecting target light headers…";
-                ProgressCountsText.Text =
-                    $"Preparing calibration {index + 1} of {_groups.Count}";
-                StackProgressBar.IsIndeterminate = true;
-                (CalibrationFrameProbe[] probes, string[] probeWarnings) =
-                    await ProbeTargetLightsAsync(group.Inputs, cancellationToken);
-                warnings.AddRange(
-                    probeWarnings.Select(warning => $"{group.Title}: {warning}"));
-                CalibrationTargetSelection.Partition partition =
-                    CalibrationTargetSelection.Split(probes);
-                warnings.AddRange(
-                    partition.Warnings.Select(warning => $"{group.Title}: {warning}"));
-                if (partition.Eligible.Count == 0)
-                {
-                    warnings.Add(
-                        $"{group.Title}: no raw light frame could be inspected; " +
-                        "the stack runs without automatic calibration.");
-                    calibrations[group.Id] = new ImageStackCalibration();
-                    continue;
-                }
-                CalibrationFrameProbe reference = partition.Eligible.FirstOrDefault(probe =>
-                        string.Equals(
-                            Path.GetFullPath(probe.Path),
-                            Path.GetFullPath(referencePath),
-                            StringComparison.OrdinalIgnoreCase))
-                    ?? partition.Eligible[0];
-                var progress = new Progress<CalibrationPreparationProgress>(update =>
-                {
-                    if (_closed)
-                    {
-                        return;
-                    }
-                    ProgressMessageText.Text = $"{group.Title}: {update.Message}";
-                    StackProgressBar.IsIndeterminate = update.Total <= 0;
-                    StackProgressBar.Value = update.Total <= 0
-                        ? 0
-                        : Math.Clamp((double)update.Completed / update.Total, 0, 1);
-                });
-                CalibrationPreparationResult result = await service.PrepareAsync(
-                    new CalibrationPreparationRequest
-                    {
-                        Reference = reference,
-                        TargetLights = partition.Eligible,
-                        SourcePaths = [libraryPath],
-                        CacheDirectory = cacheDirectory,
-                        ProtectedMasterPaths = protectedMasterPaths.ToArray(),
-                        Options = new() { FlatQuality = quality },
-                    },
-                    progress,
-                    cancellationToken);
-                results.Add(result);
-                for (int reviewIndex = 0; reviewIndex < result.FlatQualityReviews.Length; reviewIndex++)
-                    result.FlatQualityReviews[reviewIndex] = result.FlatQualityReviews[reviewIndex] with { GroupTitle = group.Title };
-                calibrations[group.Id] = result.Calibration.Copy();
-                warnings.AddRange(result.Warnings.Select(warning => $"{group.Title}: {warning}"));
-                foreach (string masterPath in result.Summaries
-                             .Select(summary => summary.MasterPath)
-                             .OfType<string>())
-                {
-                    protectedMasterPaths.Add(masterPath);
-                }
-            }
-        }
-        catch
-        {
-            foreach (CalibrationPreparationResult result in results)
-            {
-                result.Dispose();
-            }
-            throw;
-        }
-        return new BatchCalibrationPreparation(calibrations, warnings, results);
-    }
-
-    /// <summary>
-    /// Probes a group's lights, tolerating unreadable files: an overnight
-    /// batch is not refused because one frame's header cannot be read. The
-    /// frame is still offered to the stacker, whose native admission decides
-    /// its fate.
-    /// </summary>
     private static async Task<(CalibrationFrameProbe[] Probes, string[] Warnings)>
         ProbeTargetLightsAsync(
             IReadOnlyList<string> paths,
@@ -1233,6 +1296,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
 
     public void Dispose()
     {
+        _graded.Dispose();
+        _routingCancellation.Cancel();
         _stackCancellation?.Cancel();
         _stackCancellation?.Dispose();
         _stackCancellation = null;

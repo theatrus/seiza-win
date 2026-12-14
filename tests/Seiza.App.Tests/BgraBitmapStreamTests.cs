@@ -1,11 +1,32 @@
 using System.Buffers.Binary;
 using Seiza.App.Rendering;
 using Xunit;
+using Seiza.App.Models;
 
 namespace Seiza.App.Tests;
 
 public sealed class BgraBitmapStreamTests
 {
+    [Fact]
+    public void MosaicStreamReadsBeyondSignedOffsetsAndAcrossBlocks()
+    {
+        const int size = 1024 * 1024;
+        byte[] shared = new byte[size];
+        shared[^1] = 37;
+        shared[0] = 42;
+        const long length = 21790L * 29265 * 4;
+        DisplayPixels pixels = new(length, size, (_, count) => count == size ? shared : new byte[count]);
+        using var stream = new BgraBitmapStream(pixels, 21790, 29265);
+        byte[] header = new byte[54];
+        stream.ReadExactly(header);
+        Assert.Equal((uint)length + 54, BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(2)));
+        Assert.Equal((uint)length, BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(34)));
+        stream.Position = 54L + int.MaxValue;
+        Assert.Equal(37, stream.ReadByte());
+        Assert.Equal(42, stream.ReadByte());
+        Assert.Equal(4, ImageTileLayout.CopyPixels(pixels, 21790, 29265, new(21789, 29264, 1, 1)).Length);
+    }
+
     [Fact]
     public void RandomReadsCrossTheHeaderAndPixelBoundaryWithoutCopyingOrFlippingRows()
     {

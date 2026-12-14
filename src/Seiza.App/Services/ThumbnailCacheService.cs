@@ -28,9 +28,9 @@ internal static class ThumbnailCacheService
 
     public static async Task<byte[]?> GetAsync(
         string path,
+        string key,
         CancellationToken cancellationToken = default)
     {
-        string key = CreateKey(path);
         if (TryGetMemory(key, out byte[]? cached))
         {
             return cached;
@@ -61,17 +61,7 @@ internal static class ThumbnailCacheService
             _ => new Lazy<Task<byte[]?>>(
                 () => RenderAndStoreAsync(path, key),
                 LazyThreadSafetyMode.ExecutionAndPublication));
-        try
-        {
-            return await job.Value.WaitAsync(cancellationToken);
-        }
-        finally
-        {
-            if (job.IsValueCreated && job.Value.IsCompleted)
-            {
-                InFlight.TryRemove(new KeyValuePair<string, Lazy<Task<byte[]?>>>(key, job));
-            }
-        }
+        return await job.Value.WaitAsync(cancellationToken);
     }
 
     private static async Task<byte[]?> RenderAndStoreAsync(string path, string key)
@@ -80,7 +70,7 @@ internal static class ThumbnailCacheService
         {
             Models.RenderedImageData rendered = await ImageRenderService.RenderAsync(
                 path,
-                maxDimension: MaximumDimension);
+                maxDimension: MaximumDimension, thumbnail: true);
             using var encoded = new InMemoryRandomAccessStream();
             BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, encoded);
             encoder.SetPixelData(
@@ -120,9 +110,15 @@ internal static class ThumbnailCacheService
         {
             return null;
         }
+        finally
+        {
+            // Only the winning Lazy starts a producer. It must retire its own
+            // entry even when every caller has already cancelled its wait.
+            InFlight.TryRemove(key, out _);
+        }
     }
 
-    private static string CreateKey(string path)
+    internal static string CreateKey(string path)
     {
         var file = new FileInfo(path);
         string signature = string.Join(

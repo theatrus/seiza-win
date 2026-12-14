@@ -1,4 +1,4 @@
-# Seiza for Windows
+# Seiza Desktop for Windows
 
 **A native Windows workspace for astronomy images, stacking, and parallax video.**
 
@@ -8,24 +8,78 @@ a finished image into a camera tour with depth, motion, and titles. Seiza pairs
 a WinUI 3 interface and GPU-backed viewport with the shared
 [Seiza](https://github.com/theatrus/seiza) Rust imaging core.
 
-[Download Seiza for Windows 0.8.8 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.8.8/seiza-0.8.8-windows-x86_64.msi)
-· [0.8.8 release notes](docs/releases/v0.8.8.md)
+[Download Seiza Desktop for Windows 0.10.2 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.10.2/seiza-0.10.2-windows-x86_64.msi)
+· [0.10.2 release notes](docs/releases/v0.10.2.md)
+· [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.10.2/SHA256SUMS.txt)
 · [Previous versions](https://github.com/theatrus/seiza-win/releases)
 
-**Also from Seiza:** [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
-[Seiza for Mac](https://github.com/theatrus/seiza-mac) ·
+[Seiza Desktop website](https://seiza.fyi/#downloads) · [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
+[Seiza Desktop for Mac](https://github.com/theatrus/seiza-mac) ·
 [FITS and XISF for Photoshop](https://github.com/theatrus/xisf-photoshop)
+
+## Start a stack
+
+1. Choose **Stack…** in the toolbar. Use **Add frames**
+   to choose FITS/XISF images, a folder, or a TXT/CSV image list. An open collection
+   prefills the inputs.
+2. On **Stack**, keep **Fixed reference** for one field, or choose
+   **Expanded mosaic** for overlapping fields. Lights are selected for you;
+   calibration files in a mixed collection are matched automatically.
+3. Choose **Stack…** and select an output. Seiza builds or reuses calibration
+   masters, combines the lights, and opens the saved linear FITS result.
+
+Wait for matching to finish. Complete calibration needs no review approval.
+The default stops for incomplete lights; resolve them in Calibration or Review,
+or explicitly choose a different incomplete-light policy. Frame selection,
+references, matching and processing controls remain available on the other tabs
+and in collapsed sections. These are settings, not required steps.
+
+See the [stacking UI guide](docs/MAC-PR-96-PARITY.md) for the layout and
+processing controls. Choose **Build masters** in the toolbar to prepare
+calibration masters independently of a light stack.
+
+![Stack summary with automatic calibration matching](docs/images/mac96-stack-summary.jpg)
 
 ## Features
 
 - **[Parallax videos and tours](#parallax-videos-and-tours)** — Turn an astrophoto into a depth-aware camera tour with painted dust and title cards, then export video or lossless PNG frames.
 - **[Image viewing and folder review](#image-viewing-and-folder-review)** — Browse nested capture folders with collapsible path, filter or file-type groups, cached thumbnails and fast previews.
 - **[Stretch and image processing](#stretch-and-image-processing)** — Build live stretch recipes, correct backgrounds, and apply light deconvolution.
+- **[AI Models](#ai-models)** — Restore a linear stack with a Seiza noise model and control how much grain and mottle to reduce.
 - **[Directory and live stacking](#directory-image-stacking)** — Align and combine selected frames or [watch a capture folder](#live-folder-stacking), with calibration, shared-reference alignment, and resumable sessions.
 - **[Plate solving and sky overlays](#plate-solving-and-sky-overlays)** — Solve locally, identify stars and deep-sky objects, and export WCS solutions.
 - **[Star and tilt measurement](#star-and-sensor-tilt-analysis)** — Measure stellar quality and sensor tilt, with optional parallelogram and triangle diagrams.
 - **[Catalogs and distance data](#catalogs-and-distance-data)** — Download and verify solver catalogs and offline parallax distances from native controls.
 - **[Image export and Explorer integration](#image-export-and-explorer-integration)** — Save full-size images with overlays and preview FITS/XISF files in Windows Explorer.
+
+## AI Models
+
+Open a linear mono or RGB FITS or XISF stack, choose **Processing** in the
+main toolbar, and turn on **AI noise reduction**. Seiza automatically installs
+the recommended model and ONNX Runtime when needed. Installed models work offline.
+
+Adjust **Grain reduction** and **Mottle reduction** in the processing steps,
+before background correction, deconvolution and stretch. The initial preview
+uses the center 768 × 768 pixels. Choose **Select preview rectangle…** and drag
+on the image to inspect another area, up to 2048 × 2048 pixels. Preview inference
+is cached: changing strengths or downstream processing reuses the residuals.
+The rectangle is preview-only; **Save changes** applies AI across the full image.
+Choose **Preview area > Full image** to preview the entire frame, or uncheck
+**Show rectangle outline** to hide the border without rerunning processing.
+Switching back to **Selected rectangle** keeps the area you selected.
+Undo, redo and copied adjustments retain the AI settings.
+
+**Export** saves the full processed image, including AI and the remaining steps.
+**Save linear AI FITS…** saves noise reduction alone in linear floating-point
+samples, preserving source geometry and model provenance. Both use a separate
+output and leave the source unchanged.
+
+Expand **Model and device settings** to select, download, update, verify or import
+models, or choose backend, precision, tile size and noise scale. The bundled
+runtime supports DirectML; its device index selects the GPU. Advanced runtime
+overrides still use `SEIZA_ONNXRUNTIME` before launch.
+
+![AI noise reduction with preview area and rectangle outline controls](docs/images/ai-preview-controls.jpg)
 
 ## Parallax videos and tours
 
@@ -91,8 +145,111 @@ or add a custom image-mask plane with an explicit name and distance.
 
 See the [Windows parallax guide](docs/PARALLAX-VIDEO.md) for layer requirements,
 camera and tour controls, encoder availability and export limits. Windows
-0.8.8 uses Seiza/C ABI 0.44.2, stacking 0.51.2, parallax
-0.19.2 and image-io 0.11.0 from published crates.
+0.10.2 uses Seiza/C ABI 0.68.0, stacking 0.76.0, parallax
+0.38.0 and image-io 0.19.0 from published crates.
+
+## New in 0.10.2
+
+Seiza Desktop updates its plate solver, image processing, stacker and Parallax
+engine to Seiza 0.68.0. Plate-solve results have improved contrast, and Parallax
+tour stop text edits are retained. See the [0.10.2 release notes](docs/releases/v0.10.2.md).
+
+## New in 0.10.1
+
+- Processing settings are remembered in a `.seiza.json` sidecar beside each image
+  and restored when you reopen it. Save changes, paste, undo and redo update the
+  recipe; previews and Cancel do not modify it. Keep the sidecar with the image
+  when moving or renaming it (for example, `M31.xisf.seiza.json`).
+- AI noise reduction settings fold away so the following steps stay visible.
+  Switching noise reduction off and back on preserves its settings without crashing.
+- Choose a selected rectangle or the full image for AI previews, and hide the
+  rectangle outline without rerunning inference.
+
+See the [0.10.1 release notes](docs/releases/v0.10.1.md).
+
+## New in 0.10.0
+
+- Make AI noise reduction part of the visible **Processing** steps, with grain
+  and mottle strengths, automatic setup and expandable model/device settings.
+- Drag a preview rectangle and reuse cached inference while adjusting the recipe.
+- Apply the recipe to the full image, retain it in undo/redo and copied settings,
+  and include it in image exports and parallax rendering.
+- Save a separate linear AI FITS before background correction and stretch.
+
+See the [0.10.0 release notes](docs/releases/v0.10.0.md).
+
+## New in 0.9.7
+
+- Open AI Models with the current browser image selected, including when an
+  existing dialog is still preparing a model or processing another image.
+- Clear the old preview and saved-image shortcut when switching source images.
+
+See the [0.9.7 release notes](docs/releases/v0.9.7.md).
+
+## New in 0.9.6
+
+- Keep noise-model GPU processing on the bundled DirectML runtime, with
+  automatic model downloads and center-tile previews.
+- Install or repair the fallback CPU runtime through Seiza's shared API,
+  with verified mirrors, app-local VC++ dependencies, and offline reuse.
+- Update Seiza to 0.55.0, including mosaic panel-background fixes and reduced
+  memory use for aperture photometry.
+- Check real model inference, blending, export and cancellation against the
+  packaged runtime before publishing an installer.
+
+See the [0.9.6 release notes](docs/releases/v0.9.6.md).
+
+## New in 0.9.4
+
+- Build dark masters with more robust rejection across exposures. Calibration
+  matching prefers usable raw flats when an external master exceeds the flat
+  age limit.
+- Improve photometric gain measurements with seeing-scaled apertures and reduce
+  the influence of stars on local background estimates.
+- Validate compressed FITS tiles and bound XISF header parsing. Protect stack
+  inputs and calibration masters when an output path is a hard link to a source.
+
+See the [0.9.4 release notes](docs/releases/v0.9.4.md).
+
+## New in 0.9.3
+
+- Start stacking or build calibration masters from an empty viewer. Add images,
+  folders, or TXT/CSV lists directly in either workflow.
+- Use a compact Stack summary with automatic calibration matching. Review matches
+  when needed; reference settings and memory limits are in Processing.
+- Build bias, dark/dark-flat, and flat masters in a separate window, with
+  cancellation and source-file protection.
+- Use the published Seiza 0.49 imaging core and updated FITS, XISF, image I/O,
+  stacking and parallax libraries.
+
+The self-contained installer retains the runtime and upgrade fixes from 0.9.2.
+See the [0.9.3 release notes](docs/releases/v0.9.3.md).
+
+## New in 0.9.2
+
+The Windows installer and native DLLs now include their C runtime, so a separate
+Visual C++ Redistributable is no longer required. This fixes installer error
+1723 in the Shell-notification action on clean Windows installations. The
+installer also recovers from the state left by a failed 0.9.1 setup. A checked
+removal guard still stops upgrades if an older product cannot be removed.
+
+[0.9.2 release notes](docs/releases/v0.9.2.md)
+
+## New in 0.9.1
+
+- Grade calibration files, review per-light matches and master plans, and apply
+  each light's calibration on fixed or expanded stacking canvases.
+- Browse mixed light/calibration collections and inspect linear flats with
+  native grades, illumination and dust measurements.
+- Group browser and batch images by header filter, with filename fallback,
+  matching live stacking. Read shared FITS/XISF headers and commentary.
+- Enable **Show source values under pointer** in Inspector to read bounded
+  source-pixel windows, including large mosaics, before display processing.
+
+This release uses published Seiza/C ABI 0.48.0 and image-io 0.12.0. See the
+[release notes](docs/releases/v0.9.1.md),
+[graded calibration guide](docs/MAC-PR-92-PARITY.md) and
+[image I/O guide](docs/IMAGE-IO-048.md) for setup and supported inputs.
 
 ## Image viewing and folder review
 
@@ -138,11 +295,15 @@ to review only the selected folder. Changing grouping keeps the selected image
 and its cached thumbnail. Group headers collapse and expand their thumbnails;
 Previous/Next and keyboard navigation visit every image in grouped order,
 automatically expanding a collapsed destination group and revealing its card.
-Filter grouping uses the stacker's filename detection, with unrecognized files
+Filter grouping prefers image headers, falling back to filename detection, with unrecognized files
 under **Other**. Collapsing the current image's group does not close that image.
 Unreadable subfolders and linked folders are skipped with a count in the sidebar.
 Fit, pan, wheel-zoom, and pointer-anchored pinch-zoom a GPU-backed viewport;
-overlay geometry and labels stay registered to image pixels.
+overlay geometry and labels stay registered to image pixels. In solved fields,
+the viewer gives prominent objects priority and keeps label text at a steady
+screen size. Zoom in to reveal more labels, or hide a catalog under
+**Overlays → Deep-sky catalogs** to make room for others. Full-resolution
+exports use the enabled layers independently of viewer zoom.
 
 Work in multiple independent document windows. Reopening an already-open file
 focuses its window, while additional file activations stay in the same Seiza
@@ -174,6 +335,21 @@ This release adds parity with
 
 See [the parity comparison](docs/MAC-PR-91-PARITY.md) and the updated
 [mosaic guide](docs/MOSAIC-STACKING.md), or read the [0.8.8 release notes](docs/releases/v0.8.8.md).
+
+## Graded per-light calibration
+
+Windows 0.9.1 follows merged [Mac #92](https://github.com/theatrus/seiza-mac/pull/92)
+with published Seiza/C ABI **0.48.0**, calibration **0.11.0** and stacking **0.55.0**.
+The development branch simplifies setup into Stack, Calibration, Processing and
+Review tabs. Supply calibration files, a recursive library folder, or both;
+matching starts automatically. Inspect native grades, flat groups, per-light
+matches and master recipes when needed; complete matches need no approval. Each light's
+session applies during fixed/expanded planning, integration and replay. Mixed
+folders route calibration automatically, and the Inspector can measure linear
+flat sources with adjustable saturation and optics.
+
+Settings remain local until stacking starts. See the
+[Mac #92 comparison and workflow guide](docs/MAC-PR-92-PARITY.md).
 
 ## Seiza for Windows 0.8.7: TXT and CSV image collections
 
@@ -486,7 +662,12 @@ core releases no longer force identical masters to be rebuilt.
 
 ## Flat quality review
 
-In directory or live stacking, choose automatic calibration and enable
+Directory stacking's graded workflow now measures and grades candidates through
+the shared coordinator; its Review tab shows exclusions, grouping, matching and
+master recipes. For a single flat, use **Inspect Flat** in the Inspector. See
+[the current calibration guide](docs/MAC-PR-92-PARITY.md).
+
+In live stacking (and released Windows 0.8.8's directory stacking), choose automatic calibration and enable
 **Review flat quality before stacking**. This follows the workflow in
 [Mac #76](https://github.com/theatrus/seiza-mac/pull/76): native Seiza measures
 the exact selected raw flats, even when the master is reused from cache.
@@ -527,27 +708,18 @@ discards the result; source identities are checked around the whole review.
   entire opened tree, including collapsed groups. Turn it off to limit inputs
   to the opened folder. Choose light frames in the stacking dialog; relative
   paths distinguish same-named files in its frame and reference lists.
-- Stacks can be split automatically by filename filter, with an independent
+- Stacks can be split automatically by header filter, with filename fallback, with an independent
   reference frame for each filter group. Global or local normalization,
   delta-sigma rejection, registration limits, and calibration match the macOS
-  workflow. Choose existing masters or point Seiza at raw bias, dark,
-  dark-flat, and flat frames; the shared core matches camera metadata and
-  proves one safe calibration set against every target light in each group
-  before building the dependency chain. Matching uses target, proximity,
-  alternate-anchor, and coherent session passes; a recognized filename filter
-  can identify a target light whose FILTER header is missing, while an
-  unresolved target filter withholds flat calibration. Final native admission
-  reports every accepted input and every skipped input with its reason, and
-  Windows verifies that provenance before publishing or caching a master.
-  Windows then rechecks the written master so its preserved sensor and optics
-  metadata must still match every target light. A selected frame that cannot
-  be inspected, or that is not a raw light — a master, or an already
-  calibrated file — is set aside from matching with a warning; the stack
-  still runs, and native per-frame admission decides that frame's fate. Seiza names the readings
-  behind a refusal, accepts realistic rotator re-homing scatter with a
-  2-degree default tolerance, and
-  validates each future light against the active calibration epoch rather than
-  judging a master swap against the already-integrated reference.
+  workflow. Choose existing masters or **Calibration files**
+  in the Calibration tab. The shared native coordinator grades and matches
+  every light, prepares unique master dependencies, and applies complete
+  per-light sessions on either canvas. Review quality choices, measured flat
+  groups, matches and recipes in the same window. Flats and darks independently
+  support automatic grouping or one compatible set across nights. Stop, Keep
+  with available calibration and Exclude make incomplete coverage explicit.
+  Settings become saved defaults only after choosing an output and starting.
+  The existing live-acquisition calibration path is unchanged.
 - Stacking runs off the UI thread with per-frame progress, accepted/rejected
   counts, cancellation between frames, and automatic opening of the result.
   Measurements at progressively deeper checkpoints show SNR and achieved
@@ -557,11 +729,29 @@ discards the result; source identities are checked around the whole review.
   kept in the first frames. If the stack cannot be read again, Seiza saves
   the ordinary stack and says why.
 
-Open a folder containing FITS or XISF light frames, then choose **Stack** from
-the toolbar. Select the exposures to include and a reference frame, then tune
-normalization, pixel rejection, registration limits, or automatic calibration
-library selection. When filenames contain multiple filter names, Seiza enables a
-separate output per filter by default so incompatible channels are not mixed.
+The toolbar's **Stack…** and **Build masters** buttons open separate windows,
+even with no images open. Both windows offer **Add frames → Choose
+images… / Choose folder… / Choose file list…** (TXT/CSV). Folder imports use
+files directly inside that folder. Imports add to the current inputs, ignore
+duplicate paths, preserve selections, and report skipped entries. Existing
+viewer files prefill the workflows; importing here does not open viewer windows.
+
+To build calibration masters without stacking lights, choose **Build masters**
+in the toolbar. Choose **Bias**,
+**Dark / dark-flat**, or **Flat**, select at least two compatible frames, then
+choose **Build and save master…**. Use **Clear frames** to start a new set.
+Build one compatible set at a
+time; the result reports any frames skipped by the core. Darks can optionally
+use a master bias. Flats require a master bias or an uncalibrated master
+dark-flat matching their exposure. Masters are saved as FITS images without
+star alignment, and no light stack is started.
+
+Choose **Stack…** in the toolbar. Add frames or use the prefilled collection.
+Start directly from Stack after automatic matching completes. Expand
+**Light frames** to exclude exposures. **Processing → Registration reference**
+contains reference selection; its first selected light remains the default.
+When headers or filenames identify multiple filters, separate outputs are enabled
+by default. **Review matches** opens evidence and **Done** returns to Stack.
 
 ![Selecting light frames and a reference for directory image stacking](docs/images/directory-image-stacking.png)
 
@@ -685,8 +875,10 @@ Other preview highlights still apply:
 ## Catalogs and distance data
 
 Download, verify, repair, and relocate Seiza catalogs from the native Settings
-window. The recommended preset includes deep-sky objects, transients, and
-solar-system bodies as well as solving data.
+window. **Gaia DR4 (recommended)** covers G≤13 plate solving, color calibration,
+offline stellar distances, and sky annotations. Deeper DR4 sets and the previous
+DR3 sets are also available. Use the default location or a separate custom
+folder for each set.
 
 For parallax video, **Download Offline Distances** installs stellar distances,
 object distances, and the object catalog. Solving catalogs are a separate
@@ -712,11 +904,10 @@ remaining macOS and Windows integration work.
 
 ## Install
 
-Download the [Seiza for Windows 0.8.8 x64 MSI](https://github.com/theatrus/seiza-win/releases/download/v0.8.8/seiza-0.8.8-windows-x86_64.msi).
-Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.8.8/SHA256SUMS.txt)
+Download the [Seiza Desktop for Windows (0.10.2 x64 MSI)](https://github.com/theatrus/seiza-win/releases/download/v0.10.2/seiza-0.10.2-windows-x86_64.msi).
+Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.10.2/SHA256SUMS.txt)
 are published beside it. The installer places Seiza in
-`Program Files\Seiza for Windows` for every user, adds a shared Start Menu
-shortcut, and registers `.fit`, `.fits`, `.fts`, and `.xisf` with Windows
+`Program Files\Seiza for Windows` for every user, adds a shared **Seiza** shortcut to the Start menu, and registers `.fit`, `.fits`, `.fts`, and `.xisf` with Windows
 Default Apps. It also installs native Explorer thumbnail and Preview Pane
 providers for those astronomy formats.
 
@@ -760,15 +951,14 @@ Photoshop layers. See the
 
 ## Build and test
 
-The development build adds **Analysis report** to the toolbar. Open a folder
-or image list for one monochrome FITS/XISF panel, then run analysis to generate
-a saved HTML report and optionally open it in your browser. The dialog shows
-completed-frame counts, phase percentage, elapsed time and estimated remaining
-time for the current phase. Cancel stops at the next safe image-operation
-checkpoint without saving a report. Reports remain under `%LOCALAPPDATA%\Seiza\AnalysisReports`.
-This build pins the latest Seiza analysis source; see [native ABI notes](docs/ABI.md).
+Open a FITS/XISF folder or image list for one panel or pointing and choose
+**Analysis report** in the toolbar. The dialog shows completed-frame counts,
+current work, elapsed time, and estimated time remaining in the active phase.
+Cancel stops at the next safe checkpoint before saving. Completed reports are
+saved under `%LOCALAPPDATA%\Seiza\AnalysisReports` and can open in your browser.
+See the [native ABI notes](docs/ABI.md) for the analysis version and callback.
 
-For a self-contained portable test ZIP, run `scripts\build-portable.ps1`.
+To build a self-contained portable test ZIP, run `scripts\build-portable.ps1`.
 Close the installed copy before launching the extracted `Seiza.App.exe`.
 See [portable test instructions](docs/ANALYSIS-PORTABLE.txt).
 
@@ -791,7 +981,7 @@ Build the self-contained all-users WiX MSI:
 ```powershell
 dotnet build packaging\windows\Seiza.App.wixproj `
   -c Release `
-  -p:SeizaVersion=0.8.8
+  -p:SeizaVersion=0.10.2
 ```
 
 The installer is written to `dist`. See the

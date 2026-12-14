@@ -3,6 +3,7 @@ using System.Numerics;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Text;
 using Seiza.App.Models;
+using Windows.Foundation;
 using Windows.UI;
 
 namespace Seiza.App.Rendering;
@@ -31,6 +32,7 @@ internal sealed class SolveOverlayRenderer
     private static readonly Color LabelShadowColor = Color.FromArgb(220, 0, 0, 0);
 
     private readonly SolveResult _result;
+    private readonly SolveObjectPoint[] _rankedObjects;
     private readonly double _sourceWidth;
     private readonly double _sourceHeight;
     private readonly List<GridLine> _gridLines;
@@ -38,6 +40,11 @@ internal sealed class SolveOverlayRenderer
     public SolveOverlayRenderer(SolveResult result, int sourceWidth, int sourceHeight)
     {
         _result = result;
+        // Sort once per solution. Stable ties also keep the layout repeatable on pan.
+        _rankedObjects = result.ObjectPositions
+            .OrderByDescending(item => item.Prominence ?? (string.IsNullOrWhiteSpace(item.CommonName) ? 0 : 0.05))
+            .ThenByDescending(item => item.SemiMajorPixels)
+            .ToArray();
         _sourceWidth = sourceWidth;
         _sourceHeight = sourceHeight;
         _gridLines = BuildCoordinateGrid();
@@ -48,19 +55,20 @@ internal sealed class SolveOverlayRenderer
         OverlayOptions options,
         float scaleX,
         float scaleY,
-        Vector2 offset)
+        Vector2 offset,
+        Size? viewport = null)
     {
-        // Geometry, marker extents, and labels all originate in image space so
-        // they remain registered to the source while zooming. Only stroke width
-        // stays in screen space, keeping lines legible without changing bounds.
+        // Export tiles have no viewport. Keep the original source-space layout
+        // across all tiles, independently of the interactive zoom and pan.
+        var layout = viewport is { } size ? new SolveLabelLayout(size) : null;
         const float stroke = ScreenStrokeWidth;
         float markerScale = (MathF.Abs(scaleX) + MathF.Abs(scaleY)) / 2;
         float sourceFontSize = MathF.Max((float)_sourceWidth / 75, 14);
-        float fontSize = sourceFontSize * markerScale;
+        float fontSize = layout is null ? sourceFontSize * markerScale : 13;
 
         if (options.ShowCoordinateGrid)
         {
-            DrawGrid(drawingSession, scaleX, scaleY, offset, stroke, markerScale);
+            DrawGrid(drawingSession, scaleX, scaleY, offset, stroke, markerScale, layout);
         }
 
         if (options.ShowFieldStars)
@@ -68,7 +76,9 @@ internal sealed class SolveOverlayRenderer
             DrawFieldStars(drawingSession, scaleX, scaleY, offset, stroke, markerScale);
         }
 
-        foreach (SolveObjectPoint item in _result.ObjectPositions)
+        using var objectFormat = options.ShowObjectLabels && _result.ObjectPositions.Length > 0
+            ? OverlayLabel.CreateFormat(fontSize) : null;
+        foreach (SolveObjectPoint item in layout is null ? _result.ObjectPositions : _rankedObjects)
         {
             if (!ShouldDraw(item, options))
             {
@@ -83,6 +93,8 @@ internal sealed class SolveOverlayRenderer
                 scaleY,
                 offset,
                 stroke,
+                objectFormat,
+                layout,
                 sourceFontSize,
                 fontSize,
                 markerScale);
@@ -105,24 +117,26 @@ internal sealed class SolveOverlayRenderer
         float scaleY,
         Vector2 offset,
         float stroke,
-        float markerScale)
+        float markerScale,
+        SolveLabelLayout? layout)
     {
         float sourceGridFontSize = MathF.Max(
             MathF.Min(MathF.Max((float)_sourceWidth / 60, 18), (float)_sourceWidth / 18),
             6);
-        float fontSize = sourceGridFontSize * markerScale;
+        float fontSize = layout is null ? sourceGridFontSize * markerScale : 12;
+        if (_gridLines.Count == 0) return;
+        using var gridFormat = OverlayLabel.CreateFormat(fontSize);
         foreach (GridLine line in _gridLines)
         {
             DrawPolyline(drawingSession, line.Points, GridColor, stroke, scaleX, scaleY, offset, false);
             if (line.Points.Count > 0)
             {
-                DrawLabel(
+                OverlayLabel.Draw(
                     drawingSession,
                     line.Label,
                     Transform(line.Points[0], scaleX, scaleY, offset) +
                         new Vector2(MathF.Max(4, 4 * markerScale), MathF.Max(3, 3 * markerScale)),
-                    GridLabelColor,
-                    fontSize);
+                    GridLabelColor, LabelShadowColor, gridFormat, placement: layout);
             }
         }
     }
@@ -201,20 +215,29 @@ internal sealed class SolveOverlayRenderer
         float scaleY,
         Vector2 offset,
         float stroke,
+        CanvasTextFormat? objectFormat,
+        SolveLabelLayout? layout,
         float sourceFontSize,
         float fontSize,
         float markerScale)
     {
-        Color color = GetObjectColor(item);
         Vector2 center = Transform(item.X, item.Y, scaleX, scaleY, offset);
+        float minimum = layout is null ? sourceFontSize : 0;
+        float major = MathF.Max((float)item.SemiMajorPixels, minimum);
+        float minor = item.AngleDegrees is null ? major : MathF.Max((float)item.SemiMinorPixels, minimum);
+        float radiusX = major * MathF.Abs(scaleX);
+        float radiusY = minor * MathF.Abs(scaleY);
+        bool drawOutline = options.ShowCatalogOutlines && item.Outlines.Length > 0;
+        // Thin unresolved symbols only. Preserve the projected size and
+        // position of extended objects and all catalog contours.
+        if (layout is not null && !drawOutline && MathF.Max(radiusX, radiusY) <= 6)
+        {
+            if (!layout.TryMarker(center)) return;
+            radiusX = radiusY = 5;
+        }
+        Color color = GetObjectColor(item);
         string kind = item.Kind.ToLowerInvariant();
-        float sourceMajorRadius = MathF.Max((float)item.SemiMajorPixels, sourceFontSize);
-        float sourceMinorRadius = item.AngleDegrees is null
-            ? sourceMajorRadius
-            : MathF.Max((float)item.SemiMinorPixels, sourceFontSize);
-        float radiusX = sourceMajorRadius * MathF.Abs(scaleX);
-        float radiusY = sourceMinorRadius * MathF.Abs(scaleY);
-        float labelOffset = radiusX + (5 * markerScale);
+        float labelOffset = radiusX + (layout is null ? 5 * markerScale : 6);
 
         if (kind is "star" or "double-star" or "identified-star")
         {
@@ -231,8 +254,7 @@ internal sealed class SolveOverlayRenderer
         }
         else
         {
-            bool drewOutline = options.ShowCatalogOutlines && item.Outlines.Length > 0;
-            if (drewOutline)
+            if (drawOutline)
             {
                 foreach (SolveObjectOutline outline in item.Outlines)
                 {
@@ -267,14 +289,13 @@ internal sealed class SolveOverlayRenderer
             }
         }
 
-        if (options.ShowObjectLabels)
+        if (objectFormat is not null && (layout is null || layout.Contains(center)))
         {
-            DrawLabel(
+            OverlayLabel.Draw(
                 drawingSession,
                 item.DisplayName,
                 center + new Vector2(labelOffset, -(fontSize * 0.6f)),
-                color,
-                fontSize);
+                color, LabelShadowColor, objectFormat, placement: layout, leftAnchor: center.X - labelOffset);
         }
     }
 
@@ -388,36 +409,6 @@ internal sealed class SolveOverlayRenderer
         {
             drawingSession.DrawLine(previous, first, color, stroke);
         }
-    }
-
-    private static void DrawLabel(
-        CanvasDrawingSession drawingSession,
-        string label,
-        Vector2 position,
-        Color color,
-        float fontSize)
-    {
-        if (string.IsNullOrWhiteSpace(label))
-        {
-            return;
-        }
-
-        using CanvasTextFormat format = new()
-        {
-            FontFamily = "Segoe UI",
-            FontSize = fontSize,
-        };
-        ReadOnlySpan<Vector2> shadowOffsets =
-        [
-            new(-1, -1), new(0, -1), new(1, -1),
-            new(-1, 0), new(1, 0),
-            new(-1, 1), new(0, 1), new(1, 1),
-        ];
-        foreach (Vector2 shadowOffset in shadowOffsets)
-        {
-            drawingSession.DrawText(label, position + shadowOffset, LabelShadowColor, format);
-        }
-        drawingSession.DrawText(label, position, color, format);
     }
 
     private List<GridLine> BuildCoordinateGrid()

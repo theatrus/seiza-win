@@ -29,7 +29,7 @@ public sealed partial class MainPage
         content.Children.Add(elapsed);
         content.Children.Add(new TextBlock
         {
-            Text = "Analyzes the open collection: one panel or pointing of monochrome, non-Bayer FITS/XISF images.",
+            Text = "Use FITS or XISF images from one panel or pointing.",
             TextWrapping = TextWrapping.Wrap
         });
         var dialog = new ContentDialog
@@ -52,18 +52,46 @@ public sealed partial class MainPage
         var clock = Stopwatch.StartNew();
         var phaseClock = Stopwatch.StartNew();
         ProjectAnalysisProgress? currentProgress = null;
+        ProjectAnalysisProgress? latestProgress = null;
         void UpdateTiming()
         {
             elapsed.Text = $"Elapsed: {clock.Elapsed:hh\\:mm\\:ss}";
-            if (!running || cancellation.IsCancellationRequested) return;
-            var remaining = currentProgress?.EstimateRemaining(phaseClock.Elapsed);
+            if (!running || cancellation.IsCancellationRequested ||
+                currentProgress is not { Total: > 0 } activity || activity.Completed >= activity.Total) return;
+            var remaining = activity.EstimateRemaining(phaseClock.Elapsed);
             elapsed.Text += remaining is { } estimate
-                ? $"\nEstimated time left in this phase: ~{Math.Max(1, (int)Math.Ceiling(estimate.TotalSeconds)):N0}s"
+                ? $"\nEstimated time left in this phase: ~{Math.Max(1, Math.Ceiling(estimate.TotalSeconds)):N0}s"
                 : "\nEstimating time remaining…";
-            if (currentProgress?.Phase == "frames") elapsed.Text += " · Depth calculation follows.";
+            if (activity.Phase == "frames") elapsed.Text += " · Depth calculation follows.";
         }
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        timer.Tick += (_, _) => { if (_disposed) timer.Stop(); else UpdateTiming(); };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        timer.Tick += (_, _) =>
+        {
+            if (_disposed)
+            {
+                timer.Stop();
+                return;
+            }
+            var update = Volatile.Read(ref latestProgress);
+            if (!cancellation.IsCancellationRequested && update is not null && update != currentProgress)
+            {
+                if (currentProgress?.Phase != update.Phase) phaseClock.Restart();
+                currentProgress = update;
+                string phase = update.Phase switch
+                {
+                    "frames" => "Frame analysis",
+                    "depth" => "Depth calculation",
+                    _ => update.Detail
+                };
+                status.Text = update.Percent is { } percent
+                    ? $"{phase}: {update.Completed:N0} / {update.Total:N0} ({percent:F0}%)\n{update.Detail}"
+                    : phase;
+                if (update.Path is not null) status.Text += "\n" + Path.GetFileName(update.Path);
+                progressBar.IsIndeterminate = update.Percent is null;
+                progressBar.Value = update.Percent ?? 0;
+            }
+            UpdateTiming();
+        };
         try
         {
             var showing = dialog.ShowAsync();
@@ -74,25 +102,8 @@ public sealed partial class MainPage
                 string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "Seiza", "AnalysisReports");
                 report = await ProjectAnalysisService.AnalyzeAsync(inputs, directory,
-                    new Progress<ProjectAnalysisProgress>(update =>
-                    {
-                        if (_disposed || !running || cancellation.IsCancellationRequested) return;
-                        if (currentProgress?.Phase != update.Phase) phaseClock.Restart();
-                        currentProgress = update;
-                        string phase = update.Phase switch
-                        {
-                            "frames" => "Phase 1 of 2 · Frame analysis",
-                            "depth" => "Phase 2 of 2 · Depth calculation",
-                            _ => update.Detail
-                        };
-                        status.Text = update.Percent is { } percent
-                            ? $"{phase}: {update.Completed:N0} / {update.Total:N0} ({percent:F0}%)\n{update.Detail}"
-                            : phase;
-                        if (update.Path is not null) status.Text += "\n" + System.IO.Path.GetFileName(update.Path);
-                        progressBar.IsIndeterminate = update.Percent is null;
-                        progressBar.Value = update.Percent ?? 0;
-                        UpdateTiming();
-                    }), cancellation.Token);
+                    new InlineProgress<ProjectAnalysisProgress>(update => Volatile.Write(ref latestProgress, update)),
+                    cancellation.Token);
                 if (!_disposed)
                 {
                     dialog.Title = report.MeasuredFrames == 0 ? "No images could be measured" : "Analysis complete";
@@ -106,7 +117,7 @@ public sealed partial class MainPage
                 if (!_disposed)
                 {
                     dialog.Title = "Analysis cancelled";
-                    status.Text = "Analysis stopped. No report was saved; your source images are unchanged.";
+                    status.Text = "Analysis stopped before saving a report.";
                 }
             }
             catch (Exception exception)
@@ -157,4 +168,3 @@ public sealed partial class MainPage
         }
     }
 }
-

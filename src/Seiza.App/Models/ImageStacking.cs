@@ -37,7 +37,8 @@ internal sealed class ImageStackOptions
     internal bool TraceGpu { get; set; }
     // Host-side planning policy, not part of the native StackOptions JSON.
     public StackCanvasMode CanvasMode { get; set; }
-    public int MaximumCanvasMegasamples { get; set; } = 256;
+    // Null lets each expanded job budget its canvas when planning starts.
+    public int? MaximumCanvasMegasamples { get; set; }
     public StackNormalizationMode Normalization { get; set; } = StackNormalizationMode.Global;
     public int LocalTileSize { get; set; } = 256;
     public StackRejectionMode Rejection { get; set; } = StackRejectionMode.DeltaSigma;
@@ -52,7 +53,7 @@ internal sealed class ImageStackOptions
         get => _minimumOverlap ?? (CanvasMode == StackCanvasMode.Expanded ? 0.05 : 0.60);
         set => _minimumOverlap = value;
     }
-    public StackRegistrationModel RegistrationModel { get; set; } = StackRegistrationModel.Similarity;
+    public StackRegistrationModel RegistrationModel { get; set; } = StackRegistrationModel.Quadratic;
     public StackWeightingMode Weighting { get; set; } = StackWeightingMode.Equal;
     public double MinimumWeight { get; set; } = 0.05;
     public double MaximumWeight { get; set; } = 20;
@@ -334,6 +335,12 @@ internal sealed record ImageFilenameFilter(string Id, string Title, string Filen
         @"[^\p{L}\p{N}]+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    public static ImageFilenameFilter? Resolve(string path, IReadOnlyDictionary<string, string?>? headers = null) =>
+        FromHeaderOrFilename(path, headers is not null && headers.TryGetValue(path, out string? filter) ? filter : null);
+
+    public static ImageFilenameFilter? FromHeaderOrFilename(string path, string? filter) =>
+        !string.IsNullOrWhiteSpace(filter) ? FromName(filter) : Detect(path);
+
     public static ImageFilenameFilter? Detect(string path)
     {
         string filename = Path.GetFileNameWithoutExtension(path)
@@ -462,8 +469,8 @@ internal sealed record ImageStackGroup(
 
 internal static class ImageStackGrouping
 {
-    public static bool HasMultipleDetectedFilters(IEnumerable<string> paths) =>
-        paths.Select(ImageFilenameFilter.Detect)
+    public static bool HasMultipleDetectedFilters(IEnumerable<string> paths, IReadOnlyDictionary<string, string?>? filters = null) =>
+        paths.Select(p => ImageFilenameFilter.Resolve(p, filters))
             .Where(filter => filter is not null)
             .Select(filter => filter!.Id)
             .Distinct(StringComparer.Ordinal)
@@ -472,9 +479,9 @@ internal static class ImageStackGrouping
 
     public static IReadOnlyList<ImageStackGroup> Groups(
         IReadOnlyList<string> paths,
-        bool splitByFilter)
+        bool splitByFilter, IReadOnlyDictionary<string, string?>? filters = null)
     {
-        if (!splitByFilter || !HasMultipleDetectedFilters(paths))
+        if (!splitByFilter || !HasMultipleDetectedFilters(paths, filters))
         {
             return [new ImageStackGroup("all", null, paths)];
         }
@@ -484,7 +491,7 @@ internal static class ImageStackGrouping
             StringComparer.Ordinal);
         foreach (string path in paths)
         {
-            ImageFilenameFilter? filter = ImageFilenameFilter.Detect(path);
+            ImageFilenameFilter? filter = ImageFilenameFilter.Resolve(path, filters);
             string key = filter?.Id ?? "other";
             if (!groups.TryGetValue(key, out var group))
             {
@@ -540,6 +547,9 @@ internal sealed record ImageStackRequest(
     ImageStackOptions Options,
     ImageStackCalibration Calibration)
 {
+    public LibraryPreparedPlan? LibraryPlan { get; init; }
+    /// <summary>Explicit mosaic anchor. Other lights retain their capture-time order.</summary>
+    public string? MosaicReferencePath { get; init; }
     /// <summary>
     /// Optional geometry-only image shared by channel stacks. It is never
     /// included implicitly or used to select calibration/normalization.
@@ -609,6 +619,12 @@ internal static class ImageStackValidation
         {
             throw new ArgumentException("Expanded mosaics cannot use a shared fixed alignment image.", nameof(request));
         }
+        if (request.MosaicReferencePath is string anchor &&
+            (request.Options.CanvasMode != StackCanvasMode.Expanded ||
+             !request.Inputs.Any(path => LiveStackPath.Equals(path, anchor))))
+        {
+            throw new ArgumentException("Choose a mosaic reference from this stack's light frames.", nameof(request));
+        }
         if (request.Inputs.Count < 2)
         {
             throw new ArgumentException("Choose at least two images to stack.", nameof(request));
@@ -641,7 +657,8 @@ internal static class ImageStackValidation
     }
 
     private static IEnumerable<string> SourcePaths(ImageStackRequest request) =>
-        request.Inputs.Concat(new[]
+        request.Inputs.Concat(request.LibraryPlan?.Review.Sources.Select(s => s.Path) ?? [])
+        .Concat(request.LibraryPlan?.OriginalPaths ?? []).Concat(new[]
         {
             request.Calibration.BiasPath,
             request.Calibration.DarkPath,

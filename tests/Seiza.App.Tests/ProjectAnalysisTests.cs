@@ -11,15 +11,17 @@ public sealed class ProjectAnalysisTests
         await Assert.ThrowsAsync<ArgumentException>(() => ProjectAnalysisService.AnalyzeAsync([], Path.GetTempPath()));
     }
 
-    [Fact]
-    public async Task StarFieldsProduceReportsWithoutChangingInputsOrOverwritingEarlierReports()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StarFieldsProduceOneSourceCountAndKeepEarlierReports(bool bayer)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"seiza-analysis-test-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         try
         {
             string input = Path.Combine(directory, "stars.fits");
-            StackingOptionsNativeTests.WriteStarField(input, 0, bayer: false, side: 512);
+            StackingOptionsNativeTests.WriteStarField(input, 0, bayer, side: 512);
             byte[] original = File.ReadAllBytes(input);
             var first = await ProjectAnalysisService.AnalyzeAsync([input], directory);
             var second = await ProjectAnalysisService.AnalyzeAsync([input], directory);
@@ -64,6 +66,7 @@ public sealed class ProjectAnalysisTests
     [Theory]
     [InlineData("frames", 0)]
     [InlineData("frames", 1)]
+    [InlineData("depth", 0)]
     [InlineData("depth", 1)]
     [InlineData("report", 0)]
     public async Task CancellingNativeWorkStopsWithoutPublishingReport(string phase, int completed)

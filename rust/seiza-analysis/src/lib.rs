@@ -2,10 +2,15 @@
 //! detector samples, a common footprint, and balanced odd/even differences.
 //! This is an equal-weight diagnostic, not a prediction of production rejection.
 
+mod color;
 mod report;
+pub use color::SamplingInfo;
 mod sampling;
 mod trend;
-pub use report::render_html;
+pub use report::{
+    NamedStackReport, StackReportCollection, prepare_stack_report, render_html,
+    render_stack_collection_html, render_stack_html,
+};
 
 use seiza_stacking::{FitsFrame, GpuOptions, Registrar, RegistrationOptions, RegistrationResult};
 use seiza_stars::{HocusFocusDetectionResult, HocusFocusParams, PSFType};
@@ -28,7 +33,8 @@ pub enum Error {
     Json(#[from] serde_json::Error),
 }
 
-/// Analysis settings shared by all hosts. Sample counts round down to whole 256-sample patches.
+/// Analysis settings shared by all hosts. Samples are budgeted per component,
+/// rounded down to whole 256-sample patches.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AnalysisOptions {
@@ -51,7 +57,7 @@ impl Default for AnalysisOptions {
     }
 }
 
-/// Schema 2. Depth noise uses reference units; frame measurements use native units.
+/// Schema 3. One frame record per source/component; mono retains one record per source. Depth noise uses reference units; frame measurements use native units.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AnalysisReport {
     #[serde(default)]
@@ -65,6 +71,9 @@ pub struct AnalysisReport {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FrameReport {
+    /// Native sample layout; absent in legacy schema 1/2.
+    #[serde(default)]
+    pub sampling: Option<SamplingInfo>,
     pub path: PathBuf,
     pub filter: Option<String>,
     pub capture_time: Option<String>,
@@ -97,6 +106,11 @@ pub struct FrameReport {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct FilterReport {
+    /// Groups never mix mono, CFA lattices or RGB components.
+    #[serde(default)]
+    pub image_kind: Option<String>,
+    #[serde(default)]
+    pub component: Option<String>,
     pub filter: Option<String>,
     pub reference: Option<PathBuf>,
     pub candidate_patches: usize,
@@ -203,31 +217,40 @@ pub fn analyze(inputs: &[PathBuf], options: &AnalysisOptions) -> Result<Analysis
     analyze_with_progress(inputs, options, &mut |_| true)
 }
 
-/// Completed work in the current phase. Returning false from the observer
-/// cancels at this checkpoint and drops all temporary sample files.
-#[derive(Clone, Debug, Serialize)]
-pub struct AnalysisProgress {
-    pub phase: &'static str,
+/// The current stage of project analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnalysisPhase {
+    Discovery,
+    Frames,
+    Depth,
+}
+
+/// Progress at a safe checkpoint. Frame progress counts source files, while
+/// depth progress counts component records admitted for replay.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct AnalysisProgress<'a> {
+    pub phase: AnalysisPhase,
     pub completed: usize,
     pub total: usize,
     pub detail: &'static str,
-    pub path: Option<PathBuf>,
+    pub path: Option<&'a Path>,
 }
 
 fn checkpoint(
-    observer: &mut dyn FnMut(&AnalysisProgress) -> bool,
-    phase: &'static str,
+    observer: &mut dyn FnMut(AnalysisProgress<'_>) -> bool,
+    phase: AnalysisPhase,
     completed: usize,
     total: usize,
     detail: &'static str,
     path: Option<&Path>,
 ) -> Result<(), Error> {
-    if observer(&AnalysisProgress {
+    if observer(AnalysisProgress {
         phase,
         completed,
         total,
         detail,
-        path: path.map(Path::to_path_buf),
+        path,
     }) {
         Ok(())
     } else {
@@ -235,15 +258,14 @@ fn checkpoint(
     }
 }
 
-/// Same scientific calculation as analyze, with cooperative cancellation and
-/// counts for frame analysis and depth replay. Callbacks run on the caller thread.
+/// Run the same analysis as [`analyze`], calling the observer on the caller's
+/// thread. Returning false stops before the next operation and drops spooled samples.
 pub fn analyze_with_progress(
     inputs: &[PathBuf],
     options: &AnalysisOptions,
-    observer: &mut dyn FnMut(&AnalysisProgress) -> bool,
+    observer: &mut dyn FnMut(AnalysisProgress<'_>) -> bool,
 ) -> Result<AnalysisReport, Error> {
     let started = Instant::now();
-    checkpoint(observer, "discovery", 0, 0, "Finding images", None)?;
     if !(8192..=2_097_152).contains(&options.samples) {
         return Err(Error::Invalid(
             "samples must be between 8192 and 2097152".into(),
@@ -257,7 +279,14 @@ pub fn analyze_with_progress(
     }
     let mut paths = Vec::new();
     for input in inputs {
-        checkpoint(observer, "discovery", 0, 0, "Finding images", Some(input))?;
+        checkpoint(
+            observer,
+            AnalysisPhase::Discovery,
+            0,
+            0,
+            "Finding images",
+            Some(input),
+        )?;
         discover(input, &mut paths)?;
     }
     paths.sort();
@@ -269,7 +298,7 @@ pub fn analyze_with_progress(
     if paths.is_empty() {
         return Err(Error::Invalid("no FITS/XISF inputs found".into()));
     }
-    let mut result = AnalysisReport { schema_version: 2, algorithm_version: 2, timings: AnalysisTimings::default(),
+    let mut result = AnalysisReport { schema_version: 3, algorithm_version: 3, timings: AnalysisTimings::default(),
         options: options.clone(), frames: Vec::new(), groups: Vec::new(),
         warnings: vec!["Equal-weight nearest-detector diagnostic. Shared scene structure and shared systematic errors cancel in split noise; seeing, registration and illumination changes may remain. This does not reproduce production weighting or rejection.".into(),
         "Curves follow sorted path order, not capture-time or quality order. Ideal noise assumes independent equal-quality frames; it is not an improvement forecast.".into()] };
@@ -281,19 +310,24 @@ pub fn analyze_with_progress(
         );
     }
     result.warnings.push("Measurement and depth outcomes are processing outcomes, not quality verdicts. Compare combined metrics within one panel/pointing and filter; separate pointings into separate input lists or invocations.".into());
-    let mut measured_groups: BTreeMap<Option<String>, Vec<usize>> = BTreeMap::new();
-    let mut groups: BTreeMap<Option<String>, Group> = BTreeMap::new();
+    let mut measured_groups: BTreeMap<(Option<String>, String, String), Vec<usize>> =
+        BTreeMap::new();
+    let mut groups: BTreeMap<(Option<String>, String, String), Group> = BTreeMap::new();
     let total = paths.len();
-    for path in paths {
-        checkpoint(
-            observer,
-            "frames",
-            result.frames.len(),
-            total,
-            "Reading image",
-            Some(&path),
-        )?;
-        let mut row = FrameReport {
+    for (completed, path) in paths.into_iter().enumerate() {
+        let mut frame_progress = |detail| {
+            checkpoint(
+                observer,
+                AnalysisPhase::Frames,
+                completed,
+                total,
+                detail,
+                Some(&path),
+            )
+        };
+        frame_progress("Reading image")?;
+        let mut base_row = FrameReport {
+            sampling: None,
             path: path.clone(),
             filter: None,
             capture_time: None,
@@ -321,114 +355,129 @@ pub fn analyze_with_progress(
             normalization: None,
             warnings: Vec::new(),
         };
-        let index = result.frames.len();
-        let prepared = prepare(&path, options, &mut row, &mut result.timings, &mut || {
-            checkpoint(
-                observer,
-                "frames",
-                index,
-                total,
-                "Measuring stars",
-                Some(&path),
-            )
-            .is_ok()
-        });
-        checkpoint(
-            observer,
-            "frames",
-            index,
-            total,
-            "Registering and sampling",
-            Some(&path),
-        )?;
-        match prepared {
-            Ok(Some((frame, measured))) => {
-                let key = row.filter.as_ref().map(|s| s.to_lowercase());
-                row.measurement_status = "measured".into();
-                measured_groups.entry(key.clone()).or_default().push(index);
-                if options.metrics_only {
-                    result.frames.push(row);
-                    checkpoint(
-                        observer,
-                        "frames",
-                        index + 1,
-                        total,
-                        "Frame complete",
-                        Some(&path),
-                    )?;
-                    continue;
-                }
-                if let Some(group) = groups.get_mut(&key) {
-                    match sample_frame(group, &frame, &measured, &mut row, &mut result.timings) {
-                        Ok(values) => {
-                            timed(&mut result.timings.sampling_seconds, || {
-                                append(group, &values, index)
-                            })?;
-                            row.depth_status = "included".into();
-                        }
-                        Err(error) => row.depth_error = Some(error),
-                    }
-                } else {
-                    match new_group(&frame, measured, &row, options, &mut result.timings) {
-                        Ok(mut group) => {
-                            let values = group.reference_samples.clone();
-                            timed(&mut result.timings.sampling_seconds, || {
-                                append(&mut group, &values, index)
-                            })?;
-                            row.depth_status = "included".into();
-                            row.gain = Some(1.0);
-                            row.offset = Some(0.0);
-                            row.normalization = Some("reference".into());
-                            row.warnings.push("Reference frame: identity placement is not an independent registration measurement.".into());
-                            groups.insert(key, group);
-                        }
-                        Err(error) => row.depth_error = Some(error),
-                    }
-                }
+        let raw = match timed(&mut result.timings.read_seconds, || {
+            seiza_image_io::read_astronomy(&path)
+        }) {
+            Ok(raw) => raw,
+            Err(error) => {
+                base_row.error = Some(error.to_string());
+                result.frames.push(base_row);
+                continue;
             }
-            Ok(None) => {}
-            Err(error) => row.error = Some(error),
+        };
+        base_row.filter = raw
+            .image
+            .header_str("FILTER")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        base_row.capture_time = seiza_image_io::capture_time_from_headers(&raw.image.headers);
+        if options.filter.as_ref().is_some_and(|f| {
+            !base_row
+                .filter
+                .as_ref()
+                .is_some_and(|v| v.eq_ignore_ascii_case(f))
+        }) {
+            base_row.measurement_status = "excluded".into();
+            result.frames.push(base_row);
+            continue;
         }
-        result.frames.push(row);
-        checkpoint(
-            observer,
-            "frames",
-            index + 1,
-            total,
-            "Frame complete",
-            Some(&path),
-        )?;
+        frame_progress("Preparing detector samples")?;
+        let images = match timed(&mut result.timings.measurement_seconds, || {
+            color::split(raw.image)
+        }) {
+            Ok(images) => images,
+            Err(error) => {
+                base_row.error = Some(error);
+                result.frames.push(base_row);
+                continue;
+            }
+        };
+        for (image, sampling) in images {
+            frame_progress("Measuring stars and image noise")?;
+            let mut row = base_row.clone();
+            row.sampling = Some(sampling);
+            let index = result.frames.len();
+            match prepare(image, &path, &mut row, &mut result.timings) {
+                Ok((frame, measured)) => {
+                    let layout = row.sampling.as_ref().unwrap();
+                    let key = (
+                        row.filter.as_ref().map(|s| s.to_lowercase()),
+                        layout.image_kind.clone(),
+                        layout.component.clone(),
+                    );
+                    row.measurement_status = "measured".into();
+                    measured_groups.entry(key.clone()).or_default().push(index);
+                    if options.metrics_only {
+                        result.frames.push(row);
+                        continue;
+                    }
+                    frame_progress("Registering and sampling")?;
+                    if let Some(group) = groups.get_mut(&key) {
+                        match sample_frame(group, &frame, &measured, &mut row, &mut result.timings)
+                        {
+                            Ok(values) => {
+                                timed(&mut result.timings.sampling_seconds, || {
+                                    append(group, &values, index)
+                                })?;
+                                row.depth_status = "included".into();
+                            }
+                            Err(error) => row.depth_error = Some(error),
+                        }
+                    } else {
+                        match new_group(&frame, measured, &row, options, &mut result.timings) {
+                            Ok(mut group) => {
+                                let values = group.reference_samples.clone();
+                                timed(&mut result.timings.sampling_seconds, || {
+                                    append(&mut group, &values, index)
+                                })?;
+                                row.depth_status = "included".into();
+                                row.gain = Some(1.0);
+                                row.offset = Some(0.0);
+                                row.normalization = Some("reference".into());
+                                row.warnings.push("Reference frame: identity placement is not an independent registration measurement.".into());
+                                groups.insert(key, group);
+                            }
+                            Err(error) => row.depth_error = Some(error),
+                        }
+                    }
+                }
+                Err(error) => row.error = Some(error),
+            }
+            result.frames.push(row);
+        }
     }
-    let replay_total = groups.values().map(|g| g.indices.len()).sum();
-    let mut replay_completed = 0;
     checkpoint(
         observer,
-        "depth",
-        0,
-        replay_total,
-        "Calculating depth curves",
+        AnalysisPhase::Frames,
+        total,
+        total,
+        "Images processed",
         None,
     )?;
+    let depth_total = groups.values().map(|group| group.indices.len()).sum();
+    let mut replayed = 0;
     for (key, indices) in measured_groups {
         let mut group = if let Some(depth) = groups.remove(&key) {
-            let count = depth.indices.len();
-            let report = timed(&mut result.timings.replay_seconds, || {
-                finish(depth, &result.frames, &mut |completed| {
+            timed(&mut result.timings.replay_seconds, || {
+                finish(depth, &result.frames, &mut |path| {
                     checkpoint(
                         observer,
-                        "depth",
-                        replay_completed + completed,
-                        replay_total,
-                        "Calculating depth curves",
-                        None,
-                    )
+                        AnalysisPhase::Depth,
+                        replayed,
+                        depth_total,
+                        "Replaying detector samples",
+                        Some(path),
+                    )?;
+                    replayed += 1;
+                    Ok(())
                 })
-            })?;
-            replay_completed += count;
-            report
+            })?
         } else {
             FilterReport {
                 filter: result.frames[indices[0]].filter.clone(),
+                image_kind: Some(key.1.clone()),
+                component: Some(key.2.clone()),
                 ..Default::default()
             }
         };
@@ -436,19 +485,41 @@ pub fn analyze_with_progress(
         summarize_health(&indices, &result.frames, &mut group);
         annotate_health(&indices, &mut result.frames, &group);
         result.groups.push(group);
+    }
+    if depth_total > 0 {
         checkpoint(
             observer,
-            "depth",
-            replay_completed,
-            replay_total,
-            "Summarizing measurements",
+            AnalysisPhase::Depth,
+            replayed,
+            depth_total,
+            "Depth calculation complete",
             None,
         )?;
     }
+    result.groups.sort_by_key(|g| {
+        (
+            g.filter.as_ref().map(|f| f.to_lowercase()),
+            g.image_kind.clone(),
+            match g.component.as_deref() {
+                Some("R") => 0,
+                Some("G" | "G_red") => 1,
+                Some("G_blue") => 2,
+                Some("B") => 3,
+                _ => 0,
+            },
+        )
+    });
     if result.groups.is_empty() {
         result
             .warnings
             .push("No measured frames; inspect measurement errors and filter selection.".into());
+    }
+    if result
+        .frames
+        .iter()
+        .any(|f| f.sampling.as_ref().is_some_and(|s| s.image_kind != "mono"))
+    {
+        result.warnings.push("Color analysis has one record per source/component. CFA uses four separate, un-interpolated half-resolution lattices (R, G on the red row, G on the blue row, B); HFR/FWHM and registration RMS are in original-image pixels. Sparse CFA sampling can bias undersampled star shapes. RGB components retain any prior demosaicing correlations. Do not sum exposure across components or compare native noise across unlike layouts.".into());
     }
     result.timings.total_seconds = started.elapsed().as_secs_f64();
     Ok(result)
@@ -488,55 +559,31 @@ fn astronomy(path: &Path) -> bool {
     seiza_image_io::Format::from_path(path).is_some_and(|f| f.is_astronomy())
 }
 fn prepare(
+    image: seiza_fits::FitsImage,
     path: &Path,
-    options: &AnalysisOptions,
     row: &mut FrameReport,
     timings: &mut AnalysisTimings,
-    continue_measurement: &mut dyn FnMut() -> bool,
-) -> Result<Option<(FitsFrame, HocusFocusDetectionResult)>, String> {
-    let raw = timed(&mut timings.read_seconds, || {
-        seiza_image_io::read_astronomy(path)
-    })
-    .map_err(|e| e.to_string())?;
-    if !continue_measurement() {
-        return Err("Analysis cancelled".into());
-    }
+) -> Result<(FitsFrame, HocusFocusDetectionResult), String> {
     timed(&mut timings.measurement_seconds, || {
-        row.filter = raw
-            .image
-            .header_str("FILTER")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        row.capture_time = seiza_image_io::capture_time_from_headers(&raw.image.headers);
-        if options.filter.as_ref().is_some_and(|f| {
-            !row.filter
-                .as_ref()
-                .is_some_and(|v| v.eq_ignore_ascii_case(f))
-        }) {
-            row.measurement_status = "excluded".into();
-            return Ok(None);
+        if image.width < 40 || image.height < 40 {
+            return Err(
+                "image too small for analysis (minimum 40 samples per component axis)".into(),
+            );
         }
-        if raw.image.planes != 1 || raw.image.bayer_pattern_in_storage_order().is_some() {
-            return Err("analysis currently requires monochrome, non-Bayer frames".into());
-        }
-        if raw.image.width < 40 || raw.image.height < 40 {
-            return Err("image too small for analysis (minimum 40 pixels per axis)".into());
-        }
-        let luma = seiza_image_io::luma_u16(&raw.image);
+        let luma = seiza_image_io::luma_u16(&image);
         let mut measured = seiza_stars::detect_stars_hocus_focus(
             &luma,
-            raw.image.width,
-            raw.image.height,
+            image.width,
+            image.height,
             &HocusFocusParams {
                 psf_type: PSFType::Gaussian,
                 ..Default::default()
             },
         );
         let luma = luma.into_owned();
-        let saturation = raw.image.header_f64("SATURATE").filter(|v| v.is_finite());
+        let saturation = image.header_f64("SATURATE").filter(|v| v.is_finite());
         let mut frame =
-            FitsFrame::from_fits(raw.image, Some(path.to_path_buf())).map_err(|e| e.to_string())?;
+            FitsFrame::from_fits(image, Some(path.to_path_buf())).map_err(|e| e.to_string())?;
         // The measurement detector works on u16. Its flux must be converted back
         // to physical units: per-frame min/max scaling otherwise erases transparency.
         let endpoints = luma
@@ -554,8 +601,9 @@ fn prepare(
         }
         row.exposure_seconds = frame.exposure_seconds;
         row.star_count = Some(measured.stars.len());
-        row.median_hfr = sampling::median(measured.stars.iter().map(|s| s.hfr));
-        row.median_fwhm = sampling::median(measured.stars.iter().map(|s| s.fwhm));
+        let spacing = f64::from(row.sampling.as_ref().unwrap().spacing_pixels);
+        row.median_hfr = sampling::median(measured.stars.iter().map(|s| s.hfr * spacing));
+        row.median_fwhm = sampling::median(measured.stars.iter().map(|s| s.fwhm * spacing));
         row.median_eccentricity = sampling::median(
             measured
                 .stars
@@ -597,7 +645,7 @@ fn prepare(
                 "No SATURATE header; detector-sample saturation masking is unavailable.".into(),
             );
         }
-        Ok(Some((frame, measured)))
+        Ok((frame, measured))
     })
 }
 
@@ -624,6 +672,8 @@ fn new_group(
         let (reference_samples, common) = sampling::gather(&frame.image, &patches, None);
         let report = FilterReport {
             filter: row.filter.clone(),
+            image_kind: row.sampling.as_ref().map(|s| s.image_kind.clone()),
+            component: row.sampling.as_ref().map(|s| s.component.clone()),
             reference: Some(row.path.clone()),
             candidate_patches: patches.len(),
             ..Default::default()
@@ -659,7 +709,10 @@ fn sample_frame(
     .map_err(|e| e.to_string())?;
     timed(&mut timings.sampling_seconds, || {
         row.matched_stars = Some(registration.matched_stars);
-        row.registration_rms_pixels = Some(registration.rms_error_pixels);
+        row.registration_rms_pixels = Some(
+            registration.rms_error_pixels
+                * f64::from(row.sampling.as_ref().unwrap().spacing_pixels),
+        );
         let (mut values, valid) =
             sampling::gather(&frame.image, &group.patches, Some(&registration));
         let ratios = stellar_ratios(&group.measured, measured, &registration);
@@ -739,7 +792,7 @@ fn append(group: &mut Group, values: &[f32], index: usize) -> Result<(), Error> 
 fn finish(
     mut group: Group,
     frames: &[FrameReport],
-    progress: &mut dyn FnMut(usize) -> Result<(), Error>,
+    progress: &mut dyn FnMut(&Path) -> Result<(), Error>,
 ) -> Result<FilterReport, Error> {
     group.report.common_patches = group.common.iter().filter(|v| **v).count();
     group.report.depth_frames = group.indices.len();
@@ -767,7 +820,7 @@ fn finish(
     let mut bytes = vec![0u8; differences.len() * 4];
     let mut anchor = None;
     for (i, index) in group.indices.into_iter().enumerate() {
-        progress(i)?;
+        progress(&frames[index].path)?;
         let n = i + 1;
         match frames[index].exposure_seconds {
             Some(t) => group.report.integration_seconds += t,
@@ -802,7 +855,6 @@ fn finish(
             noise,
             ideal_noise: anchor.map(|v| v * (2.0 / n as f64).sqrt()),
         });
-        progress(n)?;
     }
     group.report.noise_trend = trend::fit(&group.report.curve);
     Ok(group.report)

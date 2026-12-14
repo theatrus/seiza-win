@@ -10,14 +10,12 @@ RUN
    Choose Cancel to stop, or wait and choose Open report or Close.
 
 The open collection's FITS/XISF files are analyzed together using seiza-analysis.
-The engine currently supports monochrome, non-Bayer images. Color, unreadable,
-or unregistrable frames remain diagnostic entries in the report. The completion
-dialog reports how many frames were measured, including when none succeeded.
-Progress reports actual completed frames, current operation and filename, then
-depth replay progress. ETA is an estimate for the active phase after at least
-two frames complete; depth calculation follows frame analysis. Cancel stops at
-the next safe checkpoint; an in-flight image read/detection/registration finishes
-first. Cancelled runs save no report and discard temporary samples.
+The engine supports monochrome, Bayer and RGB images. Color has individual
+component rows in the report. The dialog counts each source file once, including
+unreadable files. Progress shows the current operation and filename, then depth
+replay progress. Each phase estimates remaining time after two units complete.
+Cancel stops at the next safe checkpoint after the active read, measurement or
+registration. Cancelled runs discard temporary samples before saving a report.
 Sources are not modified. Reports are saved under %LOCALAPPDATA%\Seiza\AnalysisReports
 with unique names, and remain available if you choose not to open the browser.
 
@@ -30,17 +28,16 @@ To remove it, close the app and delete the extracted folder. Saved reports
 and the installed application remain.
 
 CORE
-Seiza source revision: 7343ada6ee2bfb39a12090fff15618e864b664a2
-Latest main as resolved for this build; analysis is not yet in published crates.
-Seiza/C ABI 0.45.0; stacking 0.52.0; parallax 0.19.3.
+Seiza/C ABI 0.72.0 uses the published analysis 0.27.0 as its baseline.
 The packaged seiza-build-info.json records the compiled native revision.
 The local progress/cancellation patch is described in ANALYSIS-PATCH.md and
-recorded separately in build metadata. Scientific calculations are unchanged.
+recorded separately in build metadata.
 
 SMOKE TEST
 Try a real mono image list with several frames of one pointing. Confirm that
 the dialog remains responsive, frame counts and ETA update, and Open report opens
 the saved interactive HTML in your default browser. Run again and choose Close;
-confirm both saved reports remain. Also try an unsupported color collection
-and confirm the report explains the measurement failures. Cancel a longer run
-and confirm no new report is saved and another run can start normally.
+confirm both saved reports remain. Try a Bayer or RGB image list and verify that
+the report shows components while the dialog counts files. Include an unreadable
+frame and check its report row. Cancel a longer run and verify the saved report
+count stays the same and another run can start normally.

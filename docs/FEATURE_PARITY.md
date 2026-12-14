@@ -30,6 +30,42 @@ test exist.
 | **Planned** | No usable Windows implementation yet. |
 | **Deferred** | Intentionally outside the first parity release. |
 
+## Seiza 0.48 image I/O adoption
+
+The image I/O adoption landed with published Seiza 0.48.0 crates; Windows 0.9.3
+uses published 0.49.0 crates, with no temporary Git pin.
+Shared header and bounded window reads, cache invalidation, header-first filter
+identity and Windows junction handling have native-backed application tests.
+Browser regrouping and Inspector source-pixel controls are implemented; their
+interactive validation remains **Partial** from the earlier audit; this stacking
+UI review does not re-audit those controls. See the
+[adoption guide](IMAGE-IO-048.md) for behavior, dependency provenance and limits.
+
+## Mac #96 stacking UI parity (Windows 0.9.3)
+
+[Mac #96](https://github.com/theatrus/seiza-mac/pull/96) is followed by Windows'
+File → Stack images command, compact Stack summary and calibration progress,
+collapsed light selection, Processing-only references/memory limits, Review
+matches/Done navigation, failure-only retry and Review → More → Refresh from files.
+Native policies and processing defaults are unchanged. See the
+[comparison and validation](MAC-PR-96-PARITY.md).
+
+## Mac #92 calibration parity
+
+Scoped against merged [Mac #92](https://github.com/theatrus/seiza-mac/pull/92)
+head `3c09a71245505890352bd364597831c61d9fff62`, using published Seiza/C ABI
+0.47.0 (calibration 0.11.0, stacking 0.54.0). This supersedes the older
+single-set directory-calibration row below; the older global baseline has not
+been re-audited. See [the detailed comparison and validation](MAC-PR-92-PARITY.md).
+
+| Capability | Windows branch | Scope |
+| --- | --- | --- |
+| Native graded file/library coordinator | Implemented | Direct C analyze → reviewed execute → source verify; native caches, quality choices, families, cohorts, recipes, retries, pedestal and corrections. |
+| Per-light fixed/expanded sessions | Implemented | A→B→A, session-aware raw planning, full gates and candidate-specific fixed references; transient replay, source/master protection. |
+| Calibration controls and review | Implemented | Stack/Calibration/Processing/Review tabs; native global/per-rig settings, independent flat/dark modes, Stop/Keep/Exclude, quality/group/side choices and four evidence views. |
+| Mixed folders and flat inspection | Implemented | Native role routing leaves calibration browsable; linear flat levels, clipping, grade, dust/optics, vignetting and illumination. |
+| Full PSF Guard catalog UI and live acquisition migration | Outside Mac #92 | Existing Windows live workflow is retained; automatic cache eviction is absent on both hosts. |
+
 ## Viewer and navigation
 
 | Capability | macOS current | Windows | Windows gap / acceptance criterion |
@@ -120,7 +156,7 @@ status/setup or an explicitly requested solve.
 | Choose and persist a custom catalog directory | Available | **Complete** | Full-trust WinUI folder picker persists the path in `%LOCALAPPDATA%\Seiza\settings.json`. |
 | Per-component status | Available | **Complete** | Star catalog, blind index, objects, transients, and minor bodies are reported independently. |
 | Separate solve-ready and overlay-ready status | Available | **Complete** | Native readiness cards distinguish the two capabilities. |
-| Setup presets | Available | **Complete** | Standard blind (recommended) and Deepest blind both include deep-sky objects, transients, and minor bodies by default; All adds every published star catalog and index. |
+| Setup presets | Available | **Complete** | Gaia DR4 G≤13 is recommended. Both apps offer deeper DR4 and legacy DR3 presets. |
 | Download and install | Available | **Complete** | Shared Rust owns manifest, cache, download, and atomic install behavior. |
 | Verify or repair an existing install | Available | **Complete** | Retrying reuses files only after their size and digest are verified. |
 | Structured setup progress | Available | **Complete** | Preparing, manifest, downloading, verifying, installing, and complete are surfaced. |
@@ -130,9 +166,8 @@ status/setup or an explicitly requested solve.
 | Solve error links to Catalog Settings | Available | **Complete** | A catalog-readiness failure opens the existing download/repair UI directly. |
 | Catalog bundle update discovery and selective datasets | Planned | **Deferred** | Track after first-release catalog parity. |
 
-The shared upstream C ABI includes `seiza_catalog_status_json`,
-`seiza_catalog_setup`, the three preset values, and the progress callback
-contract while retaining Windows BGRA render output.
+The shared upstream C ABI provides `seiza_catalog_status_json`,
+`seiza_catalog_setup`, and the progress callback for all native catalog presets.
 
 ## Image-quality analysis
 
@@ -205,7 +240,7 @@ one Win2D drawing path between the live viewport and full-resolution export.
 | RA/Dec coordinate grid and labels | Available | **Complete** | Derived from the solved 0-based WCS, including forward/inverse SIP distortion, and cached per solution. |
 | Field-center marker | Available | **Complete** | Drawn in the common solved-image coordinate space. |
 | Hide all overlays | Available | **Complete** | One accessible action without losing catalog filter preferences. |
-| Overlay transforms during pan/zoom | Available | **Complete** | Runtime-tested after a 6.29-second XISF solve: centers, contours, extents, markers, and labels stay in the shared image-pixel transform and grow with zoom; only stroke width remains screen-stable. |
+| Overlay transforms during pan/zoom | Available | **Complete** | Centers and outlines track image pixels. Solve labels and unresolved symbols keep a readable screen size. Zooming in reveals more objects as space permits. |
 | Catalog-aware palette and restrained styling | Available | **Complete** | Matches the semantic macOS palette with readable haloed labels. |
 | Satellite overlays | Planned | **Deferred** | Requires time span, observer, element epoch, and explicit provenance. |
 

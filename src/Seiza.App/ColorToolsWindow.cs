@@ -83,8 +83,8 @@ public sealed class ColorToolsWindow : Window, IDisposable
 
     public ColorToolsWindow()
     {
-        Title = "Color tools — Seiza";
-        AppWindow.SetIcon("Assets/AppIcon.ico");
+        Title = "Color tools — Seiza Desktop";
+        WindowIcon.Apply(AppWindow);
         RectInt32 workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         AppWindow.Resize(new SizeInt32(Math.Min(1280, workArea.Width), Math.Min(1000, workArea.Height)));
         foreach (string title in new[] { "Narrowband HOO / SHO display", "Linear continuum subtraction",
@@ -236,7 +236,7 @@ public sealed class ColorToolsWindow : Window, IDisposable
             try
             {
                 var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(AppWindow.Id);
-                foreach (string extension in new[] { ".fits", ".fit", ".fts", ".xisf" }) picker.FileTypeFilter.Add(extension);
+                foreach (string extension in ImageFileTypes.AstronomyExtensions) picker.FileTypeFilter.Add(extension);
                 var file = await picker.PickSingleFileAsync(); if (!_closed && file is not null) { field.Text = file.Path; field.Select(field.Text.Length, 0); }
             }
             catch (Exception error) { Show(error.Message, InfoBarSeverity.Error); }

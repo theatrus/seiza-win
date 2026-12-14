@@ -1,6 +1,6 @@
 # Signed in-app updates
 
-Seiza for Windows uses
+Seiza Desktop for Windows uses
 [NetSparkleUpdater](https://github.com/NetSparkleUpdater/NetSparkle) with a
 native WinUI interface. It follows the same Sparkle release convention and
 Ed25519 trust root as Seiza for Mac while continuing to ship the existing

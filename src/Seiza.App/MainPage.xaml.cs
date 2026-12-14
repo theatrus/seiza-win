@@ -26,6 +26,7 @@ public sealed partial class MainPage : Page, IDisposable
     private readonly OverlayOptions _overlayOptions = new();
     private readonly OverlayScene _overlayScene = new();
     private readonly FitsImageProcessingHistory _processingHistory = new();
+    private readonly PreviousImageCache _navigationCache = new();
 
     private CanvasDisplayImage? _bitmap;
     private CanvasDisplayImage? _committedBitmap;
@@ -56,6 +57,7 @@ public sealed partial class MainPage : Page, IDisposable
     private bool _disposed;
     private FitsStretchWindow? _stretchWindow;
     private ImageStackWindow? _stackWindow;
+    private CalibrationMasterWindow? _masterWindow;
     private LiveStackWindow? _liveStackWindow;
     private MainWindow? _ownerWindow;
 
@@ -81,8 +83,11 @@ public sealed partial class MainPage : Page, IDisposable
         InspectorControl.SolveRequested += InspectorControl_SolveRequested;
         InspectorControl.ExportWcsRequested += InspectorControl_ExportWcsRequested;
         InspectorControl.StarAnalysisRequested += InspectorControl_StarAnalysisRequested;
+        InspectorControl.FlatInspection.AvailabilityChanged += (_, _) => InspectFlatButton.Visibility =
+            InspectorControl.FlatInspection.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
         Loaded += MainPage_Loaded;
         Unloaded += MainPage_Unloaded;
+        UpdateVisualState();
     }
 
     private async void MainPage_Loaded(object sender, RoutedEventArgs e)
@@ -160,6 +165,20 @@ public sealed partial class MainPage : Page, IDisposable
         await session.InitializeAsync();
     }
 
+    private void BuildMasters_Click(object sender, RoutedEventArgs e)
+    {
+        if (_masterWindow is not null) { _masterWindow.Activate(); return; }
+        var window = new CalibrationMasterWindow(GetStackableBrowserPaths().ToArray());
+        _masterWindow = window;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_masterWindow, window)) _masterWindow = null;
+            UpdateVisualState();
+        };
+        UpdateVisualState();
+        window.Activate();
+    }
+
     private async void StackImages_Click(object sender, RoutedEventArgs e)
     {
         if (_stackWindow is not null)
@@ -169,11 +188,6 @@ public sealed partial class MainPage : Page, IDisposable
         }
 
         string[] paths = GetStackableBrowserPaths().ToArray();
-        if (paths.Length < 2)
-        {
-            return;
-        }
-
         var window = new ImageStackWindow(paths, _browserRoot);
         _stackWindow = window;
         UpdateVisualState();
@@ -181,6 +195,9 @@ public sealed partial class MainPage : Page, IDisposable
         try
         {
             ImageStackBatchResult? result = await window.Completion;
+            // Completion precedes result loading/dialogs; never reactivate the closed setup.
+            if (ReferenceEquals(_stackWindow, window)) _stackWindow = null;
+            if (!_disposed) UpdateVisualState();
             if (_disposed || result is null || result.OutputPaths.Count == 0)
             {
                 return;
@@ -402,7 +419,7 @@ public sealed partial class MainPage : Page, IDisposable
         if (!args.InRecycleQueue && args.Item is ImageBrowserItemViewModel item)
         {
             CancellationToken cancellationToken = _thumbnailCancellation?.Token ?? default;
-            await item.EnsureLoadedAsync(cancellationToken);
+            await item.EnsureLoadedAsync(cancellationToken: cancellationToken);
         }
     }
 
@@ -446,7 +463,13 @@ public sealed partial class MainPage : Page, IDisposable
     {
         if (_stretchWindow is not null)
         {
-            if (_isPickingSymmetryPoint)
+            if (_pickingProcessingRegion)
+            {
+                EndProcessingRegionPicker();
+                _stretchWindow.AppWindow.Show();
+                _stretchWindow.Activate();
+            }
+            else if (_isPickingSymmetryPoint)
             {
                 EndSymmetryPointPicker(showEditor: true);
             }
@@ -469,10 +492,24 @@ public sealed partial class MainPage : Page, IDisposable
             currentProcessing.BackgroundConfiguration,
             currentProcessing.Deconvolution,
             SupportsColorStretch(_currentMetadata),
-            _currentMetadata!.Headers.TryGetValue("SEIZAPCC", out var marker) && marker.ToString() == "GAIA");
+            _currentMetadata!.Headers.TryGetValue("SEIZAPCC", out var marker) && marker.ToString() == "GAIA",
+            currentProcessing.Ai, ProcessingRegion.Center(_sourceWidth, _sourceHeight));
         _stretchWindow = window;
         window.PreviewRequested = request => PreviewStretchAsync(path, request);
         window.PickSymmetryPointRequested = BeginSymmetryPointPicker;
+        window.PickPreviewRegionRequested = BeginProcessingRegionPicker;
+        window.PreviewOutlineChanged = () => ImageCanvas.Invalidate();
+        window.SaveLinearAiRequested = async (ai, progress, token) =>
+        {
+            var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(window.AppWindow.Id)
+            { SuggestedFileName = Path.GetFileNameWithoutExtension(path) + "-denoised" };
+            picker.FileTypeChoices.Add("Linear FITS", [".fits"]);
+            var destination = await picker.PickSaveFileAsync();
+            if (destination is null) return false;
+            await ImageRenderService.SaveLinearAiAsync(path, destination.Path, ai,
+                progress, token);
+            return true;
+        };
 
         try
         {
@@ -494,10 +531,12 @@ public sealed partial class MainPage : Page, IDisposable
             var processing = new FitsImageProcessingConfiguration(
                 requestedStack,
                 requestedBackground,
-                requestedDeconvolution);
+                requestedDeconvolution, ai: window.ResultAi)
+            { PreserveDisplaySamples = currentProcessing.PreserveDisplaySamples };
             bool changed = !_processingHistory.Current.Equals(processing);
             if (!changed)
             {
+                await SaveProcessingSidecarAsync(path, processing);
                 return;
             }
 
@@ -511,12 +550,17 @@ public sealed partial class MainPage : Page, IDisposable
                 {
                     InspectorControl.ShowMetadata(_currentMetadata, CurrentProcessing());
                 }
+                await SaveProcessingSidecarAsync(path, processing);
             }
         }
         finally
         {
             window.PreviewRequested = null;
             window.PickSymmetryPointRequested = null;
+            window.PickPreviewRegionRequested = null;
+            window.PreviewOutlineChanged = null;
+            window.SaveLinearAiRequested = null;
+            EndProcessingRegionPicker();
             EndSymmetryPointPicker(showEditor: false);
             RestoreCommittedBitmap();
             if (ReferenceEquals(_stretchWindow, window))
@@ -529,14 +573,22 @@ public sealed partial class MainPage : Page, IDisposable
 
     private async void UndoStretch_Click(object sender, RoutedEventArgs e)
     {
-        if (_currentPath is null || !_processingHistory.Undo())
+        if (_currentPath is null || ViewModel.IsLoading || !_processingHistory.Undo())
         {
             return;
         }
-        if (!await LoadImageAsync(
-            _currentPath,
+        string path = _currentPath;
+        FitsImageProcessingConfiguration processing = _processingHistory.Current.Clone();
+        Task<bool> load = LoadImageAsync(
+            path,
             preserveSolution: true,
-            processingOverride: _processingHistory.Current))
+            processingOverride: processing);
+        int generation = _loadGeneration;
+        if (await load)
+        {
+            await SaveProcessingSidecarAsync(path, processing);
+        }
+        else if (generation == _loadGeneration)
         {
             _processingHistory.Redo();
         }
@@ -545,14 +597,22 @@ public sealed partial class MainPage : Page, IDisposable
 
     private async void RedoStretch_Click(object sender, RoutedEventArgs e)
     {
-        if (_currentPath is null || !_processingHistory.Redo())
+        if (_currentPath is null || ViewModel.IsLoading || !_processingHistory.Redo())
         {
             return;
         }
-        if (!await LoadImageAsync(
-            _currentPath,
+        string path = _currentPath;
+        FitsImageProcessingConfiguration processing = _processingHistory.Current.Clone();
+        Task<bool> load = LoadImageAsync(
+            path,
             preserveSolution: true,
-            processingOverride: _processingHistory.Current))
+            processingOverride: processing);
+        int generation = _loadGeneration;
+        if (await load)
+        {
+            await SaveProcessingSidecarAsync(path, processing);
+        }
+        else if (generation == _loadGeneration)
         {
             _processingHistory.Undo();
         }
@@ -563,6 +623,14 @@ public sealed partial class MainPage : Page, IDisposable
     {
         _isInspectorOpen = !_isInspectorOpen;
         UpdateVisualState();
+    }
+
+    private void Inspector_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!ViewModel.HasImage) return;
+        _isInspectorOpen = !_isInspectorOpen;
+        UpdateVisualState();
+        args.Handled = true;
     }
 
     private void CloseInspector_Click(object sender, RoutedEventArgs e)
@@ -582,6 +650,12 @@ public sealed partial class MainPage : Page, IDisposable
 
     private async void AnalyzeStars_Click(object sender, RoutedEventArgs e) =>
         await AnalyzeCurrentStarsAsync();
+
+    private async void InspectFlat_Click(object sender, RoutedEventArgs e)
+    {
+        _isInspectorOpen = true; UpdateVisualState();
+        await InspectorControl.FlatInspection.InspectAsync();
+    }
 
     private async void InspectorControl_SolveRequested(object? sender, EventArgs e) =>
         await SolveCurrentAsync();
@@ -941,14 +1015,17 @@ public sealed partial class MainPage : Page, IDisposable
 
     private async void PasteAdjustments_Click(object sender, RoutedEventArgs e)
     {
-        if (_currentPath is null || !SupportsAstronomyProcessing(_currentMetadata))
+        if (_currentPath is null || ViewModel.IsLoading || !SupportsAstronomyProcessing(_currentMetadata))
         {
             return;
         }
 
+        string path = _currentPath;
+        int generation = _loadGeneration;
         try
         {
             string? json = await ClipboardService.GetProcessingJsonAsync();
+            if (generation != _loadGeneration || _disposed) return;
             if (json is null)
             {
                 ViewModel.ErrorMessage = "The clipboard doesn’t contain Seiza processing settings.";
@@ -959,13 +1036,15 @@ public sealed partial class MainPage : Page, IDisposable
                 FitsImageProcessingConfiguration.FromClipboardJson(json);
             if (processing.Equals(CurrentProcessing()))
             {
+                await SaveProcessingSidecarAsync(path, processing);
                 return;
             }
 
-            if (await LoadImageAsync(_currentPath, preserveSolution: true, processingOverride: processing))
+            if (await LoadImageAsync(path, preserveSolution: true, processingOverride: processing))
             {
                 _processingHistory.Replace(processing);
                 _isInspectorOpen = true;
+                await SaveProcessingSidecarAsync(path, processing);
             }
             UpdateVisualState();
         }
@@ -1143,12 +1222,13 @@ public sealed partial class MainPage : Page, IDisposable
         {
             _documentGeneration++;
             EndSymmetryPointPicker(showEditor: false);
+            EndProcessingRegionPicker();
             _stretchWindow?.Close();
             ResetStarAnalysisForImageChange();
         }
         FitsImageProcessingConfiguration processing = processingOverride ??
             (isNewImage
-                ? ColorWorkflowService.InitialProcessingFor(path)
+                ? FitsImageProcessingConfiguration.Default.Clone()
                 : CurrentProcessing());
         if (!preserveSolution || ViewModel.IsSolving)
         {
@@ -1168,20 +1248,63 @@ public sealed partial class MainPage : Page, IDisposable
 
         try
         {
-            RenderedImageData image = await ImageRenderService.RenderAsync(
-                path,
-                processing,
-                cancellationToken: cancellationToken);
+            ImageSourceHeader? sourceHeader = await Task.Run(() => ImageSourceService.TryReadHeader(path), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            string? sidecarWarning = null;
+            bool restoredSidecar = false;
+            if (isNewImage && processingOverride is null)
+            {
+                processing = ColorWorkflowService.InitialProcessingFromHeader(sourceHeader);
+                if (ImageFileService.IsAstronomyImage(path))
+                {
+                    try
+                    {
+                        FitsImageProcessingConfiguration? saved = await ProcessingSidecarService.ReadAsync(path, cancellationToken);
+                        if (saved is not null)
+                        {
+                            processing = saved;
+                            restoredSidecar = true;
+                        }
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception error)
+                    {
+                        sidecarWarning = $"Couldn’t read {Path.GetFileName(ProcessingSidecarService.PathFor(path))}. Opened with default processing. {error.Message}";
+                    }
+                }
+            }
+            var progress = new Progress<RestorationProgress>(step =>
+            { if (!_disposed && generation == _loadGeneration) ViewModel.StatusText = step.Message; });
+            bool navigating = isNewImage && processingOverride is not null;
+            RenderedImageData image;
+            try
+            {
+                image = (navigating ? _navigationCache.Take(sourceHeader, processing) : null)
+                    ?? await ImageRenderService.RenderAsync(path, processing, cancellationToken: cancellationToken, progress: progress);
+            }
+            catch (Exception error) when (restoredSidecar && error is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                // A portable recipe may need a model/provider that is unavailable
+                // here. Keep the image accessible without rewriting that recipe.
+                processing = ColorWorkflowService.InitialProcessingFromHeader(sourceHeader);
+                sidecarWarning = $"Saved processing could not be applied. Opened with default processing; the sidecar is unchanged. {error.Message}";
+                image = await ImageRenderService.RenderAsync(path, processing, cancellationToken: cancellationToken, progress: progress);
+            }
             cancellationToken.ThrowIfCancellationRequested();
             if (_disposed || generation != _loadGeneration)
             {
                 return false;
             }
 
-            CanvasDisplayImage nextBitmap = await CanvasDisplayImage.CreateAsync(ImageCanvas, image, cancellationToken: cancellationToken);
+            // A command-line/list activation can finish rendering before the
+            // CanvasControl's first resource event. It uses this shared device
+            // too; creating the bitmap directly avoids that startup race.
+            CanvasDisplayImage nextBitmap = await CanvasDisplayImage.CreateAsync(CanvasDevice.GetSharedDevice(), image, cancellationToken: cancellationToken);
             if (_disposed || generation != _loadGeneration) { nextBitmap.Dispose(); return false; }
 
             SetCommittedBitmap(nextBitmap);
+            _navigationCache.Commit(sourceHeader, processing, image,
+                navigating ? PreviousImageCache.HistoryBudget() : null);
             _sourceWidth = image.Width;
             _sourceHeight = image.Height;
             _currentPath = path;
@@ -1191,7 +1314,11 @@ public sealed partial class MainPage : Page, IDisposable
                 _processingHistory.Reset(processing);
             }
             InspectorControl.ShowMetadata(image.Metadata, processing);
+            InspectorControl.FlatInspection.SetSource(path);
+            InspectorControl.SourcePixels.SetSource(path);
+            InspectorControl.ShowSourceCommentary(sourceHeader);
             ViewModel.CompleteLoading(path, image.Metadata);
+            if (sidecarWarning is not null) ViewModel.ErrorMessage = sidecarWarning;
             _ownerWindow?.SetDocumentTitle(Path.GetFileName(path));
 
             FitImageToWindow();
@@ -1227,7 +1354,7 @@ public sealed partial class MainPage : Page, IDisposable
             path,
             request.Processing,
             maxDimension: 2_048,
-            cancellationToken: request.CancellationToken);
+            cancellationToken: request.CancellationToken, region: request.Region, progress: request.Progress);
         request.CancellationToken.ThrowIfCancellationRequested();
         if (_stretchWindow is null ||
             !string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
@@ -1235,15 +1362,27 @@ public sealed partial class MainPage : Page, IDisposable
             return;
         }
 
-        CanvasDisplayImage nextBitmap = await CanvasDisplayImage.CreateAsync(ImageCanvas, image, cancellationToken: request.CancellationToken);
-        if (_stretchWindow is null || !string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
+        CanvasDisplayImage nextBitmap = await CanvasDisplayImage.CreateAsync(CanvasDevice.GetSharedDevice(), image, cancellationToken: request.CancellationToken);
+        if (request.CancellationToken.IsCancellationRequested || _stretchWindow is null || !string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
         { nextBitmap.Dispose(); return; }
+        ClearProcessingRegionPreview();
+        _processingPreviewRegion = request.Region;
         if (!ReferenceEquals(_bitmap, _committedBitmap))
         {
             _bitmap?.Dispose();
         }
         _bitmap = nextBitmap;
         ImageCanvas.Invalidate();
+    }
+
+    private async Task SaveProcessingSidecarAsync(string path, FitsImageProcessingConfiguration processing)
+    {
+        try { await ProcessingSidecarService.SaveAsync(path, processing); }
+        catch (Exception error)
+        {
+            if (!_disposed && string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
+                ViewModel.ErrorMessage = $"Processing applied, but couldn’t save {Path.GetFileName(ProcessingSidecarService.PathFor(path))}. These changes won’t be remembered when reopened. {error.Message}";
+        }
     }
 
     private FitsImageProcessingConfiguration CurrentProcessing(bool interactivePreview = false)
@@ -1256,6 +1395,7 @@ public sealed partial class MainPage : Page, IDisposable
 
     private void SetCommittedBitmap(CanvasDisplayImage bitmap)
     {
+        ClearProcessingRegionPreview();
         if (!ReferenceEquals(_bitmap, _committedBitmap))
         {
             _bitmap?.Dispose();
@@ -1267,6 +1407,7 @@ public sealed partial class MainPage : Page, IDisposable
 
     private void RestoreCommittedBitmap()
     {
+        ClearProcessingRegionPreview();
         if (!ReferenceEquals(_bitmap, _committedBitmap))
         {
             _bitmap?.Dispose();
@@ -1294,7 +1435,8 @@ public sealed partial class MainPage : Page, IDisposable
             ? CanvasImageInterpolation.HighQualityCubic
             : CanvasImageInterpolation.NearestNeighbor;
         _bitmap.Draw(args.DrawingSession, destination, interpolation);
-        _overlayScene.Draw(args.DrawingSession, _overlayOptions, _scale, _scale, _offset);
+        DrawProcessingRegion(args.DrawingSession);
+        _overlayScene.Draw(args.DrawingSession, _overlayOptions, _scale, _scale, _offset, sender.Size);
     }
 
     private void ImageCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -1327,6 +1469,7 @@ public sealed partial class MainPage : Page, IDisposable
             return;
         }
 
+        if (StartProcessingRegionDrag(e)) return;
         if (_isPickingSymmetryPoint)
         {
             var position = new Vector2((float)point.Position.X, (float)point.Position.Y);
@@ -1427,6 +1570,15 @@ public sealed partial class MainPage : Page, IDisposable
 
     private void ImageCanvas_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
+        if (MoveProcessingRegionDrag(e)) return;
+        if (_isInspectorOpen && _currentPath is not null && _scale > 0)
+        {
+            var pointer = e.GetCurrentPoint(ImageCanvas).Position;
+            Vector2 source = (new Vector2((float)pointer.X, (float)pointer.Y) - _offset) / _scale;
+            if (source.X >= 0 && source.Y >= 0 && source.X < _sourceWidth && source.Y < _sourceHeight)
+                InspectorControl.SourcePixels.SetPoint((int)Math.Floor(source.X), (int)Math.Floor(source.Y));
+            else InspectorControl.SourcePixels.ClearPoint();
+        }
         if (!_isDragging)
         {
             return;
@@ -1440,8 +1592,11 @@ public sealed partial class MainPage : Page, IDisposable
         e.Handled = true;
     }
 
-    private void ImageCanvas_PointerReleased(object sender, PointerRoutedEventArgs e) =>
+    private void ImageCanvas_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (FinishProcessingRegionDrag(e)) return;
         EndDrag(e.Pointer);
+    }
 
     private void ImageCanvas_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
@@ -1452,7 +1607,7 @@ public sealed partial class MainPage : Page, IDisposable
         object sender,
         ManipulationStartedRoutedEventArgs e)
     {
-        if (_bitmap is null || _isPickingSymmetryPoint)
+        if (_bitmap is null || _isPickingSymmetryPoint || _pickingProcessingRegion)
         {
             return;
         }
@@ -1465,7 +1620,7 @@ public sealed partial class MainPage : Page, IDisposable
         object sender,
         ManipulationDeltaRoutedEventArgs e)
     {
-        if (_bitmap is null || _isPickingSymmetryPoint)
+        if (_bitmap is null || _isPickingSymmetryPoint || _pickingProcessingRegion)
         {
             return;
         }
@@ -1600,10 +1755,11 @@ public sealed partial class MainPage : Page, IDisposable
             // Snapshot instances before awaiting: regrouping and rescanning may
             // replace/reorder the flat collection while a thumbnail is decoded.
             ImageBrowserItemViewModel[] items = indexes.Select(index => BrowserItems[index]).ToArray();
+            ImageBrowserItemViewModel? selected = items.FirstOrDefault();
             foreach (ImageBrowserItemViewModel item in items)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                await item.EnsureLoadedAsync(cancellation.Token);
+                await item.EnsureLoadedAsync(recheckSource: ReferenceEquals(item, selected), cancellationToken: cancellation.Token);
             }
         }
         catch (OperationCanceledException)
@@ -1667,13 +1823,10 @@ public sealed partial class MainPage : Page, IDisposable
         PasteAdjustmentsItem.IsEnabled = supportsAstronomyProcessing && !ViewModel.IsLoading;
         ImageBrowserButton.IsEnabled = CanBrowseImages;
         StackImagesButton.IsEnabled =
-            _stackWindow is null &&
-            !_isScanningFolder &&
-            !ViewModel.IsLoading &&
-            GetStackableBrowserPaths().Take(2).Count() >= 2;
-        ToolTipService.SetToolTip(StackImagesButton, _browserRoot is not null && _includeSubfolders
-            ? "Choose FITS/XISF frames from this directory tree to stack (including collapsed groups)"
-            : "Choose FITS/XISF frames from the current folder to stack");
+            _stackWindow is not null || (!_isScanningFolder && !ViewModel.IsLoading);
+        BuildMastersButton.IsEnabled =
+            _masterWindow is not null || (!_isScanningFolder && !ViewModel.IsLoading);
+        ToolTipService.SetToolTip(StackImagesButton, "Stack light frames; add images, a folder, or an image list");
         LiveStackButton.IsEnabled = _liveStackWindow is null && !ViewModel.IsLoading;
         ParallaxVideoButton.IsEnabled = _currentPath is not null && _bitmap is not null && !ViewModel.IsLoading;
         ImageBrowserButton.Label = _isBrowserOpen ? "Hide images" : "Images";
@@ -1689,11 +1842,7 @@ public sealed partial class MainPage : Page, IDisposable
             supportsAstronomyProcessing && _processingHistory.CanRedo && !ViewModel.IsLoading;
         StretchButton.IsEnabled =
             supportsAstronomyProcessing && !ViewModel.IsLoading;
-        StretchButton.Label = supportsAstronomyProcessing
-            ? stretchStack.Stages.Count == 1
-                ? currentStretch.Type.Title()
-                : $"{stretchStack.Stages.Count} stages"
-            : "Stretch";
+        StretchButton.Label = "Processing";
         ToolTipService.SetToolTip(
             StretchButton,
             supportsAstronomyProcessing
@@ -1861,7 +2010,7 @@ public sealed partial class MainPage : Page, IDisposable
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Open in Seiza";
+            e.DragUIOverride.Caption = "Open in Seiza Desktop";
             e.DragUIOverride.IsContentVisible = true;
         }
     }
@@ -1911,10 +2060,13 @@ public sealed partial class MainPage : Page, IDisposable
         _thumbnailCancellation?.Cancel();
         _thumbnailCancellation = null;
         EndSymmetryPointPicker(showEditor: false);
+        EndProcessingRegionPicker();
         _stretchWindow?.Close();
         _stretchWindow = null;
         _stackWindow?.Close();
         _stackWindow = null;
+        _masterWindow?.Close();
+        _masterWindow = null;
         _liveStackWindow?.Close();
         _liveStackWindow = null;
         if (!ReferenceEquals(_bitmap, _committedBitmap))
@@ -1922,8 +2074,10 @@ public sealed partial class MainPage : Page, IDisposable
             _bitmap?.Dispose();
         }
         _bitmap = null;
+        ClearProcessingRegionPreview();
         _committedBitmap?.Dispose();
         _committedBitmap = null;
+        _navigationCache.Clear();
         ImageCanvas.RemoveFromVisualTree();
         GC.SuppressFinalize(this);
     }

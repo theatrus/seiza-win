@@ -1,9 +1,9 @@
 # Expanded mosaic stacking
 
-Expanded stacking shipped in Windows 0.8.6. This guide describes the Windows
-0.8.8 layout, including parity updates from Mac PR #91. The published
-Seiza/C ABI 0.44.2 and stacking 0.51.2 dependencies are unchanged; no Git or
-vendored core dependency is used.
+Expanded stacking shipped in Windows 0.8.6. Windows 0.9.3 follows
+[Mac #96's simplified setup](MAC-PR-96-PARITY.md), using published
+Seiza/C ABI 0.49.0 and stacking 0.57.0 dependencies. The older screenshots below
+record the 0.8.8 layout; see the UI guide for the current tab and action names.
 
 ## GPU preference
 
@@ -34,10 +34,13 @@ session. Both preferences persist immediately and across app restarts.
 
 ## Stack selected lights on an expanding canvas
 
-1. Open images, a directory, or a TXT/CSV image list and choose **Stack**.
-2. At the top of the dialog, choose **Stacking mode → Expanded mosaic / dithered edges**.
-3. Select the lights, review filter splitting, calibration and the canvas memory
-   ceiling, then choose **Choose output and stack…**.
+1. Open images, a directory, or a TXT/CSV image list and choose **Stack…**
+   in the toolbar.
+2. On **Stack**, choose **Stacking mode → Expanded mosaic**. Automatic calibration
+   matching starts for mixed collections. No sky-panel analysis or review approval
+   is required when calibration is complete.
+3. Choose **Stack…**, then an output file or folder. Seiza determines the canvas
+   dimensions from the registered panels and sets a memory limit automatically.
 
 Each output registers its selected lights onto one expanding canvas. Inputs can
 come from different folders, and panels can connect through other panels. No
@@ -54,23 +57,22 @@ checks selection admission and layout; it is not an integration benchmark.
 ## Optional sky-panel analysis
 
 1. Open a collection and choose **Stack**. Choose the stacking mode explicitly.
-2. Expand **Optional sky-panel analysis** and enable **Group lights by solved sky position**. In **Light frames —
-   select inputs**, select the FITS/XISF lights to analyze, then choose **Solve
-   and group selected lights**. The standard blind-solving catalogs must already
+2. Expand **Sky panels** and enable **Group by sky position**. In **Light frames**,
+   select the FITS/XISF lights to analyze, then choose **Analyze panels**. The standard blind-solving catalogs must already
    be installed through catalog setup. At least two lights are required.
 3. Review **Select panels to include**. Confirmed sky coordinates group repeated
    pointings into panels and connect overlapping panels into sky fields. Check
    a panel to include all its exposures, or expand it to select individual lights.
-   **All** includes only successfully solved lights in this mode; **None** clears
+   **Select all** includes only successfully solved lights in this mode; **Deselect all** clears
    the selection. Calibration, unsolved and unverified-header inputs are listed
    under **Excluded**, never silently included.
 4. Review the selected-light/output summary. Unrelated sky fields produce separate
-   outputs; filename-filter splitting remains available. Removing a connecting
+   outputs; header-first filter splitting remains available. Removing a connecting
    panel splits disconnected regions into separate outputs, including within
    each filter. Each output needs at least two selected lights (one exposure in
    each of two overlapping panels is sufficient).
-5. Analysis keeps the chosen **Fixed reference frame** or **Expanded mosaic / dithered edges** mode and any custom overlap. Review the
-   stacking/calibration options, then choose **Choose output and stack…**. For
+5. Analysis keeps the chosen **Fixed reference** or **Expanded mosaic** mode and any custom overlap. Review the
+   stacking/calibration options, then choose **Stack…**. For
    multiple outputs, choose a folder and base name; field/filter suffixes are
    appended. Registration still checks every selected light and reports failures.
 
@@ -93,10 +95,13 @@ preparation, between batches and during grouping. The full footprint matrix
 still uses time and memory proportional to the square of the solved-light
 count; removing the selection cap does not make this analysis linear.
 
-Automatic calibration prepares one compatible set per output across that output's
-eligible raw lights. Panels and folders within one output share that calibration
-set. Calibrate lights requiring different flat sessions separately before
-combining them into one mosaic output.
+The released graded **Calibration files** workflow follows
+[Mac #92](MAC-PR-92-PARITY.md). Calibration matches automatically; inspect per-light sessions in Review when
+needed. No separate analysis or master-building step is required. The native session-aware opener calibrates each planning input
+before detecting stars and planning its footprint, then retains those same
+assignments for integration and replay. Several flat/bias/dark sessions can
+contribute to one output. Windows 0.8.8's older one-set workflow remains the
+behavior of the currently published application.
 
 ![Automatic coordinate-grouping setup in the native Windows dialog](images/mosaic-stacking/automatic-setup.png)
 
@@ -108,16 +113,24 @@ solver. They illustrate grouping/selection, not independently captured exposures
 
 ## Choosing a canvas
 
+Import prestacked **Master Light** panels together in a separate stack. If the
+same folder contains raw lights or calibration files, Seiza sets the integrations
+aside to avoid counting the same exposures twice. In fixed-reference mode,
+Seiza suggests a central panel when all panels have sky coordinates. You can
+choose another reference in Processing. Prestacked panels skip sensor defect learning.
+
 Open **Stack** and choose **Stacking mode** at the top:
 
 - **Fixed reference frame** keeps the existing reference-sized grid and 60%
   default minimum overlap.
 - **Expanded mosaic / dithered edges** plans a canvas for connected overlapping
   panels or preserves a dithered stack's outer edges. Panels can connect through
-  other panels and differ in rotation. The selected/automatically ranked first
-  light anchors the geometry and photometric scale; it is integrated once, like
-  every other light. The default minimum overlap becomes 5%. Custom overlap
-  values are retained when switching modes.
+  other panels and differ in rotation. The newest light anchors the geometry
+  and photometric scale by default. Choose a different reference or enable
+  reference scoring in Processing to override it. Remaining lights follow
+  capture-time order, with undated images last. Each light is integrated once.
+  The default minimum overlap becomes 5%. Custom overlap values are retained
+  when switching modes.
 
 Existing **Similarity**, **Affine**, **Quadratic**, weighting, calibration and
 transient-removal controls remain available. Expanded canvases support **None**,
@@ -130,10 +143,14 @@ Planning/lens notes appear in the completion summary,
 including lights that did not join the plan. Per-light rejections are still
 reported. An output requires at least two accepted lights.
 
-**Maximum canvas** counts pixels times channels, not only pixels: an RGB canvas
-uses three samples per pixel. Native processing can peak near 40 bytes per
-sample, so the default 256-million-sample ceiling permits about 10 GB of working
-memory. Lower it for machines with less available RAM. Planning can be
+**Automatic canvas memory limit** checks available RAM and remaining commit
+capacity before each mosaic. It budgets 75% of the smaller amount at an
+estimated 40 bytes per sample, up to 1,024 million samples. A monochrome
+pixel uses one sample and an RGB pixel uses three. The planner allocates
+the canvas to fit the aligned panels. If memory is tight, close other apps
+and retry. To specify a ceiling yourself, turn off the automatic limit under
+**Processing → Registration and memory limits** and set **Maximum canvas**.
+Planning can be
 cancelled; the core checks cancellation between reading lights. An individual
 read/registration is synchronous and cannot be interrupted mid-operation.
 

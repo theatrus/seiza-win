@@ -1,8 +1,9 @@
 //! File/workflow adapter only: all photometry, WCS and pixel operations are
 //! implemented by the published Seiza crates, not by the Windows host.
 use crate::{Progress, boundary, directory, progress_json, send};
+use seiza_compose::{ColorCalibrationOptions, ColorCalibrationOutcome, GaiaColors};
 use seiza_fits::{HeaderValue, WriteHeaderCard};
-use seiza_stacking::{ColorCalibrationOptions, ColorCalibrationOutcome, FitsFrame, GaiaColors};
+use seiza_stacking::FitsFrame;
 use serde::Deserialize;
 use serde_json::json;
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -66,7 +67,7 @@ fn calibrate(request: Request) -> Result<serde_json::Value, String> {
     });
     let wcs =
         seiza_image_io::solve_prior_from_headers(supplied.as_ref().unwrap_or(&frame.headers)).wcs;
-    let outcome = seiza_stacking::calibrate_color_image(
+    let outcome = seiza_compose::calibrate_color_image(
         &mut frame.image,
         wcs.as_ref(),
         GaiaColors::CatalogPath(request.catalog.as_deref()),
@@ -135,38 +136,6 @@ pub unsafe extern "C" fn seiza_win_color_calibrate_file_json(
             .into_raw())
     })
     .unwrap_or(std::ptr::null_mut())
-}
-
-/// Header-only marker lookup; no pixels are decoded or copied.
-/// # Safety
-/// path is a NUL-terminated UTF-8 file path; error_out is null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn seiza_win_color_calibrated(
-    path: *const c_char,
-    error_out: *mut *mut c_char,
-) -> i32 {
-    boundary(error_out, || {
-        if path.is_null() {
-            return Err("An image path is required.".into());
-        }
-        let path = PathBuf::from(
-            unsafe { CStr::from_ptr(path) }
-                .to_str()
-                .map_err(|e| e.to_string())?,
-        );
-        let headers = if path
-            .extension()
-            .is_some_and(|s| s.eq_ignore_ascii_case("xisf"))
-        {
-            seiza_xisf::read_header(&path).map_err(|e| e.to_string())?
-        } else {
-            seiza_fits::read_header(&path).map_err(|e| e.to_string())?
-        };
-        Ok(i32::from(headers.iter().any(|(key, value)| {
-            key == "SEIZAPCC" && value.as_str() == Some("GAIA")
-        })))
-    })
-    .unwrap_or(-1)
 }
 
 /// Install the optional offline Gaia photometry catalogue on explicit request.
@@ -248,7 +217,7 @@ mod tests {
             let y = 30. + ((i * 6271) % 940) as f64 + (i % 5) as f64 * 0.17;
             let color = 0.1 + ((i * 37) % 160) as f32 / 100.;
             let g = 9. + ((i * 13) % 40) as f32 / 10.;
-            let delta = f64::from(color - seiza_stacking::SOLAR_BP_RP);
+            let delta = f64::from(color - seiza_compose::SOLAR_BP_RP);
             let ratios = [
                 0.6 * 10f64.powf(0.2 * delta),
                 1.,
@@ -309,13 +278,13 @@ mod tests {
             let gains = result["calibration"]["gains"].as_array().unwrap();
             assert!((gains[0].as_f64().unwrap() - 1. / 0.6).abs() < 0.03);
             assert!((gains[2].as_f64().unwrap() - 1. / 1.4).abs() < 0.03);
-            let path = CString::new(output.to_str().unwrap()).unwrap();
-            let mut error = std::ptr::null_mut();
-            assert_eq!(
-                unsafe { seiza_win_color_calibrated(path.as_ptr(), &mut error) },
-                1
+            assert!(
+                seiza_image_io::read_header(&output)
+                    .unwrap()
+                    .cards
+                    .iter()
+                    .any(|(key, value)| key == "SEIZAPCC" && value.as_str() == Some("GAIA"))
             );
-            assert!(error.is_null());
             let frame = FitsFrame::open(&output).unwrap();
             let restored = seiza_image_io::solve_prior_from_headers(&frame.headers)
                 .wcs

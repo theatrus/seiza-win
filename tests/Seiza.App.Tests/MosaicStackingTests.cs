@@ -21,6 +21,7 @@ public sealed class MosaicStackingTests
     {
         var fixedOptions = new ImageStackOptions();
         var mosaic = new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded };
+        Assert.Null(mosaic.MaximumCanvasMegasamples);
         Assert.Equal(0.6, fixedOptions.MinimumOverlap);
         Assert.Equal(0.05, mosaic.MinimumOverlap);
         using JsonDocument json = JsonDocument.Parse(mosaic.ToJson());
@@ -31,6 +32,21 @@ public sealed class MosaicStackingTests
         Assert.Equal(0.12, mosaic.Copy().MinimumOverlap);
         fixedOptions.MinimumOverlap = 0.05;
         Assert.Equal(fixedOptions.ToJson(), new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded }.ToJson());
+    }
+
+    [Theory]
+    [InlineData(8_000_000_000L, 150)]
+    [InlineData(16_000_000_000L, 300)]
+    [InlineData(64_000_000_000L, 1024)]
+    public void AutomaticCanvasBudgetReservesMemoryAndCapsLargeMachines(long availableBytes, int expected)
+    {
+        Assert.Equal(expected, ImageStackSession.AutomaticCanvasLimit((ulong)availableBytes));
+    }
+
+    [Fact]
+    public void InsufficientMemoryCannotPassZeroAndEnableTheNativeDefault()
+    {
+        Assert.Throws<SeizaCoreException>(() => ImageStackSession.AutomaticCanvasLimit(50_000_000));
     }
 
     [Theory]
@@ -86,6 +102,35 @@ public sealed class MosaicStackingTests
     }
 
     [Fact]
+    public async Task MosaicOrdersBeforeLearningAndKeepsTheOriginalSelection()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string[] inputs = ["z.fits", "b.fits", "a.fits", "c.fits"];
+            string?[] dates = ["2026-12-12T01:00:00", "2026-12-13T01:00:00", "2026-12-13T01:00:00", null];
+            for (int i = 0; i < inputs.Length; i++)
+            {
+                inputs[i] = Path.Combine(directory, inputs[i]);
+                StackingOptionsNativeTests.WriteStarField(inputs[i], i * 8, bayer: false, captureTime: dates[i]);
+            }
+            string[] expected = [inputs[2], inputs[1], inputs[0], inputs[3]];
+            Assert.Equal(expected, ImageStackService.OrderMosaicInputs(inputs, CancellationToken.None));
+            Assert.Equal(expected, ImageStackService.OrderMosaicInputs(expected, CancellationToken.None));
+            var request = new ImageStackRequest(inputs, Path.Combine(directory, "result.fits"),
+                new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, LearnDefects = true },
+                new ImageStackCalibration());
+            var batch = await ImageStackService.StackBatchAsync([new(new("all", null, inputs), request)], null);
+            var result = Assert.Single(batch.Results);
+            Assert.Contains("starting with a.fits", result.CanvasNote);
+            Assert.Contains("sensor defects from 4 lights", result.CanvasNote);
+            Assert.Null(request.Options.LearnedDefects);
+            Assert.Equal("z.fits", Path.GetFileName(request.Inputs[0]));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
     public async Task PublishedBatchMosaicCountsItsAnchorOnceAndCarriesPlanningNotes()
     {
         string directory = Path.Combine(Path.GetTempPath(), "Seiza.App.Tests", Guid.NewGuid().ToString("N"));
@@ -97,13 +142,15 @@ public sealed class MosaicStackingTests
             StackingOptionsNativeTests.WriteStarField(second, 20, bayer: false);
             string[] inputs = [first, second];
             var request = new ImageStackRequest(inputs, Path.Combine(directory, "out.fits"),
-                new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, MaximumCanvasMegasamples = 1 },
-                new ImageStackCalibration());
+                new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, LearnDefects = true },
+                new ImageStackCalibration()) { MosaicReferencePath = second };
             ImageStackBatchResult batch = await ImageStackService.StackBatchAsync([new(new("all", null, inputs), request)], progress: null);
             ImageStackResult result = Assert.Single(batch.Results);
             Assert.Equal(2, result.AcceptedFrames);
             Assert.Equal(0, result.RejectedFrames);
             Assert.Equal(2, result.Dispositions.Count);
+            Assert.Contains("Defect learning off", result.CanvasNote);
+            Assert.Contains($"Using {Path.GetFileName(second)} as the mosaic reference", result.CanvasNote);
             Assert.Contains("Expanded mosaic canvas", result.CanvasNote);
             Assert.True(File.Exists(result.OutputPath));
         }
