@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Seiza · Project analysis</title>
+<script>
+try { if(localStorage.getItem('seiza-report-theme')==='dark') document.documentElement.dataset.theme='dark'; } catch (_) { /* Storage can be unavailable for local reports. */ }
+</script>
+<style>__REPORT_STYLE__</style>
+</head>
+<body>
+<main>
+<header class="masthead">
+ <div><div class="eyebrow"><span class="mark" aria-hidden="true"></span>Seiza / Observing report</div><h1>Project analysis</h1><p class="subtitle">Frame measurements &amp; integration diagnostics</p><p id="scope" class="subtitle"></p><span id="mode" class="mode"></span></div>
+ <div class="top-actions"><div class="action-buttons"><button id="theme" type="button" aria-pressed="false">Dark mode</button><a id="downloadJson" class="action-link" download="seiza-analysis.json" title="Download the complete report data, including all filters and frames">Download JSON</a><button id="print" type="button">Print / Save PDF</button></div><small>Self-contained · offline ready</small></div>
+</header>
+<div class="selection"><label>Filter / component <select id="filter"></select></label><p>Compare frames within one pointing and filter.<br>Processing outcomes describe participation, not image quality.</p></div>
+<div id="summary" class="stats" aria-live="polite"></div>
+<div id="charts" class="charts">
+ <section id="depthPanel" class="panel" aria-labelledby="depthTitle">
+  <div class="panel-head"><h2 id="depthTitle">Integration depth</h2><p>Measured noise against an independent-frame comparison</p></div>
+  <div class="controls"><label>Horizontal axis <select id="axis"><option value="frame_count">Frame count</option><option value="integration_seconds">Known integration (s)</option></select></label></div>
+  <div id="plot" class="chart"></div>
+  <div class="legend"><span><i class="swatch"></i>Measured split noise</span><span><i class="swatch dashed"></i>Ideal 1/√N comparison</span></div>
+  <div id="depthTrend" class="panel-foot"><p id="trend"></p></div>
+ </section>
+ <section class="panel" aria-labelledby="healthTitle">
+  <div class="panel-head"><h2 id="healthTitle">Frame health</h2><p>Inspect variation; use combined metrics to assess quality</p></div>
+  <div class="controls"><label>Metric <select id="metric"><option value="median_hfr">HFR (image px)</option><option value="median_fwhm">FWHM (image px)</option><option value="star_count">Star count</option><option value="median_eccentricity">Eccentricity</option><option value="median_star_snr">Stellar peak SNR</option><option value="background">Native background</option><option value="noise">Native frame noise</option></select></label><label>Order <select id="healthAxis"><option value="order">Input order</option><option value="time">Capture time</option></select></label></div>
+  <p id="baseline" class="baseline"></p><div id="health" class="chart"></div>
+  <div class="legend"><span><i class="swatch dot"></i>Measured frame</span><span><i class="swatch dot" style="background:var(--amber)"></i>Partial measurement</span><span><i class="swatch dashed"></i>Group median</span></div>
+  <p id="healthNote" class="panel-foot"></p>
+ </section>
+</div>
+<section class="panel ledger" aria-labelledby="ledgerTitle">
+ <div class="ledger-head"><div><h2 id="ledgerTitle">Frame measurements</h2><p>Open a filename for its path, registration details and advisories.</p></div><label><span class="muted">Find a frame </span><input id="search" type="search" placeholder="Search filename or path" aria-label="Search filename or path"></label></div>
+ <div class="table-scroll" tabindex="0" role="region" aria-label="Frame measurement table"><table><thead><tr><th scope="col">Frame / details</th><th scope="col">Measurement</th><th scope="col">Depth</th><th scope="col">Exposure s</th><th scope="col">Stars</th><th scope="col">HFR px</th><th scope="col">FWHM px</th><th scope="col">Eccentricity</th><th scope="col">Peak SNR</th><th scope="col">Noise</th></tr></thead><tbody id="frames"></tbody></table></div>
+ <p id="tableCount" class="ledger-end" aria-live="polite"></p>
+</section>
+<div class="support">
+ <section class="panel"><h2>Processing time</h2><div id="timings"></div><details><summary>What the timings include</summary><p>Wall-clock seconds, including failed attempts. Measurement includes conversion, quality detection, PSF fits and native noise/background. Registration includes its own star detection. Sampling includes normalization and temporary writes. Total includes overhead, but excludes report rendering and writing. Stage times do not overlap.</p></details></section>
+ <section class="panel"><h2>Method &amp; interpretation</h2><p class="muted" style="font-size:12px;margin-top:8px">Advisories never automatically exclude a frame. A high SNR or star count alone is not a quality verdict.</p><ul id="groupWarnings" class="warning"></ul><p id="reference" class="reference"></p><details><summary>Assumptions &amp; limitations</summary><ul id="warnings"></ul><p>Full-depth analysis uses non-overlapping 16×16 patches at two-component-sample pitch in the central 80%. Only patches valid in every depth-included frame contribute. Noise is median patch MAD × 1.4826 of (odd sum − even sum)/N; at least 32 common patches are required. Odd depths have no split measurement. Shared systematic errors cancel; robust noise describes the distribution core, not total outlier energy.</p><p>The ideal 1/√N comparison assumes independent, equal-quality frames and is anchored at two frames. Trend fits use geometric even-depth checkpoints over the last fourfold window. Cumulative observations are correlated: R² is descriptive, not a confidence interval. Any conditional estimate assumes the fitted trend persists.</p></details></section>
+</div>
+<footer><span>Seiza project analysis · source images unchanged</span><span id="schema"></span></footer>
+</main>
+<noscript>This report requires JavaScript to display its embedded measurements. No network connection is needed.</noscript>
+<script type="application/json" id="data">__REPORT_DATA__</script>
+<script>
+'use strict';
+const report = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const legacy = report.schema_version === 1;
+const metricsOnly = report.options.metrics_only === true;
+const fmt = v => v == null ? '—' : typeof v === 'number' ? new Intl.NumberFormat('en', {maximumSignificantDigits:5}).format(v) : String(v);
+const measurement = f => legacy ? ((f.measurement_status ?? f.status)==='accepted'?'measured':(f.measurement_status ?? f.status)==='excluded'?'excluded':f.star_count!=null?'measured':'failed') : f.measurement_status;
+const depth = f => legacy ? ((f.measurement_status ?? f.status)==='accepted'?'included':'unavailable') : f.depth_status;
+const depthCount = g => g.depth_frames ?? g.accepted_frames ?? 0;
+const basename = path => String(path).split(/[\\/]/).pop();
+const componentLabel=c=>c==='G_red'?'G (red row)':c==='G_blue'?'G (blue row)':c;
+const groupLabel=g=>(g.filter??'Unknown passband')+(g.component?' · '+g.image_kind.toUpperCase()+' / '+componentLabel(g.component):'');
+const sameFilter = (f,g) => !g || ((f.filter??'').toLowerCase()===(g.filter??'').toLowerCase() && (f.sampling?.image_kind??null)===(g.image_kind??null) && (f.sampling?.component??null)===(g.component??null));
+function node(tag, text, className) {
+ const el = document.createElement(tag);
+ if(text!=null) el.textContent=text;
+ if(className) el.className=className;
+ return el;
+}
+function warnings(id, values) { $(id).replaceChildren(...values.map(s=>node('li',s))); }
+function empty(id, message) { $(id).replaceChildren(node('p',message,'chart-empty')); }
+function stat(label, value, note) {
+ const card=node('div',null,'stat');
+ card.append(node('p',label,'stat-label'),node('p',value,'stat-value'),node('p',note,'stat-note'));
+ return card;
+}
+__CHART_SCRIPT__
+function drawHealth(g) {
+ const metric=$('metric').value,timed=$('healthAxis').value==='time';
+ const key=metric==='star_count'?'median_star_count':metric.startsWith('median_')?metric:'median_'+metric;
+ const median=g?.[key];
+ $('baseline').textContent=g?(legacy?'Legacy depth-included group median: ':'Measured-frame group median: ')+fmt(median):'All filters shown; select one filter for a comparable group median.';
+ const rows=report.frames.filter(f=>sameFilter(f,g)).map((f,i)=>{
+  const stamp=f.capture_time;
+  const x=timed?(stamp?Date.parse(/[Zz]|[+-]\d\d:\d\d$/.test(stamp)?stamp:stamp+'Z'):NaN):i+1;
+  return {f,x,y:f[metric]};
+ }).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+ const note=metric==='median_star_snr'?'Peak signal above local background / detector noise; not integrated or stack SNR.':metric==='noise'||metric==='background'?'Values retain each frame’s native units; compare only consistently scaled inputs.':'The vertical axis follows the observed range to make small variations visible.';
+ const dates=timed&&rows.length?' Capture dates (UTC): '+new Date(Math.min(...rows.map(p=>p.x))).toISOString().slice(0,10)+' to '+new Date(Math.max(...rows.map(p=>p.x))).toISOString().slice(0,10)+'. Missing or unparseable capture times are omitted.':'';
+ $('healthNote').textContent=note+dates;
+ if(!rows.length){empty('health',timed?'No dated measurements for this selection. Try input order.':'No measurements for this selection.');return;}
+ const values=rows.map(p=>p.y);if(Number.isFinite(median))values.push(median);
+ const low=Math.min(...values),high=Math.max(...values),pad=Math.max((high-low)*.18,Math.abs(high)*.01,.001);
+ const c=chart('health',{xmin:Math.min(...rows.map(p=>p.x)),xmax:Math.max(...rows.map(p=>p.x)),ymin:metric==='background'?low-pad:Math.max(0,low-pad),ymax:high+pad,xlabel:timed?'Capture time · UTC':'Input order',ylabel:$('metric').selectedOptions[0].textContent,time:timed,integer:!timed});
+ if(Number.isFinite(median))c.el('line',{x1:64,x2:574,y1:c.y(median),y2:c.y(median),stroke:'var(--comparison)','stroke-dasharray':'4 4'});
+ for(const p of rows)dot(c,p.x,p.y,measurement(p.f)==='measured'?'var(--teal)':'var(--amber)',basename(p.f.path)+'\n'+fmt(p.y));
+}
+function drawDepth(g) {
+ if(!g){empty('plot','Select a filter group to inspect its depth curve.');$('trend').textContent='Depth curves are compared within a filter, not across filters.';return;}
+ const axis=$('axis').value,points=g.curve.filter(p=>Number.isFinite(p.noise));
+ if(!points.length)empty('plot','Insufficient common samples or frames for a noise curve.');
+ else{
+  const ymax=Math.max(...points.map(p=>Math.max(p.noise,p.ideal_noise??0)))*1.12;
+  const c=chart('plot',{xmin:0,xmax:Math.max(1,...g.curve.map(p=>p[axis])),ymin:0,ymax:Math.max(1e-20,ymax),xlabel:axis==='frame_count'?'Frames in depth calculation':'Known integration · seconds',ylabel:'Noise · reference units',integer:axis==='frame_count'});
+  for(const [key,color,dash] of [['noise','var(--blue)',''],['ideal_noise','var(--comparison)','5 4']]){
+   const ps=g.curve.filter(p=>Number.isFinite(p[key]));
+   c.el('polyline',{points:ps.map(p=>`${c.x(p[axis])},${c.y(p[key])}`).join(' '),fill:'none',stroke:color,'stroke-width':2,'stroke-dasharray':dash,'stroke-linejoin':'round'});
+  }
+  for(const p of points)dot(c,p[axis],p.noise,'var(--blue)',`N=${p.frame_count} · noise ${fmt(p.noise)} · ${fmt(p.integration_seconds)} s`);
+ }
+ const t=g.noise_trend;
+ $('trend').textContent=t?`Trend exponent ${fmt(t.exponent)} · R² ${fmt(t.r_squared)} · ${t.checkpoints} checkpoints from ${t.first_frame_count} to ${t.last_frame_count} frames. `+(t.conditional_double_depth_noise_factor!=null?`If this trend persists, doubling frames multiplies noise by ${fmt(t.conditional_double_depth_noise_factor)}.`:'No conditional improvement estimate supported.'):'Trend not estimated: requires at least five geometric checkpoints spanning a factor of two.';
+}
+function drawTable(g) {
+ const needle=$('search').value.trim().toLowerCase();
+ const selected=report.frames.filter(f=>sameFilter(f,g));
+ const rows=selected.filter(f=>f.path.toLowerCase().includes(needle));
+ $('frames').replaceChildren();
+ for(const [index,f] of rows.entries()){
+  const tr=node('tr'),td=node('td',null,'file'),info=node('div',null,'frame-detail');
+  const toggle=node('button',null,'frame-toggle'),chevron=node('span','›','frame-chevron');
+  toggle.type='button';
+  info.id='frame-details-'+index;info.hidden=true;
+  toggle.setAttribute('aria-controls',info.id);toggle.setAttribute('aria-expanded','false');
+  chevron.setAttribute('aria-hidden','true');
+  toggle.append(chevron,node('span',basename(f.path)+(f.sampling&&f.sampling.image_kind!=='mono'?' · '+componentLabel(f.sampling.component):'')));
+  toggle.addEventListener('click',()=>{
+   info.hidden=!info.hidden;
+   toggle.setAttribute('aria-expanded',String(!info.hidden));
+  });
+  if(f.sampling){const s=f.sampling;info.append(node('p',s.image_kind.toUpperCase()+' / '+componentLabel(s.component)+' · source '+s.source_width+' × '+s.source_height+' · sample spacing '+s.spacing_pixels+' image px · origin ('+s.offset_pixels.join(', ')+')'));if(s.image_kind==='cfa')info.append(node('p','Bayer '+s.bayer_pattern+' · stored pattern '+s.storage_bayer_pattern+' · origin offsets ('+s.bayer_offsets.join(', ')+') · row order '+(s.row_order??'unspecified')));}
+  info.append(node('p',`Native background: ${fmt(f.background)}`));
+  info.append(node('p',f.path),node('p','Captured: '+fmt(f.capture_time)),node('p',`Registration RMS: ${fmt(f.registration_rms_pixels)} px · matched stars: ${fmt(f.matched_stars)}`),node('p',`Gain: ${fmt(f.gain)} · offset: ${fmt(f.offset)} · normalization: ${fmt(f.normalization)}`));
+  for(const message of [f.error,f.depth_error,...f.warnings].filter(Boolean))info.append(node('p',message));
+  td.append(toggle,info);
+  tr.append(td);
+  for(const status of [measurement(f),depth(f)]){
+   const cell=node('td');cell.append(node('span',status?.replaceAll('_',' ')??'—','badge '+(status??'')));tr.append(cell);
+  }
+  for(const value of [f.exposure_seconds,f.star_count,f.median_hfr,f.median_fwhm,f.median_eccentricity,f.median_star_snr,f.noise])tr.append(node('td',fmt(value)));
+  $('frames').append(tr);
+ }
+ if(!rows.length){const tr=node('tr'),td=node('td','No frames match this selection.');td.colSpan=10;td.style.textAlign='center';tr.append(td);$('frames').append(tr);}
+ $('tableCount').textContent=`${rows.length} of ${selected.length} component records shown · sorted path order · — means unavailable. Search filters this table only.`;
+}
+function currentGroup(){return $('filter').value==='all'?undefined:report.groups[Number($('filter').value)];}
+function draw() {
+ const g=currentGroup(),frames=report.frames.filter(f=>sameFilter(f,g));
+ $('scope').textContent=(g?groupLabel(g):'All filter/components')+' · '+new Set(frames.map(f=>f.path)).size+' source images · '+frames.length+' component records';
+ const measured=frames.filter(f=>measurement(f)==='measured').length;
+ const uniqueFrames=[...new Map(frames.map(f=>[f.path,f])).values()];
+ const exposure=uniqueFrames.reduce((sum,f)=>sum+(Number.isFinite(f.exposure_seconds)?f.exposure_seconds:0),0);
+ const unknown=uniqueFrames.filter(f=>!Number.isFinite(f.exposure_seconds)).length;
+ const stars=g?.median_star_count;
+ $('summary').replaceChildren(stat(g?'Measured frames':'Measured records',fmt(measured),`${frames.length} component records in selection`),stat(metricsOnly?'Known exposure':g?'Included in depth':'Included records',metricsOnly?fmt(exposure)+' s':fmt(g?depthCount(g):report.groups.reduce((n,v)=>n+depthCount(v),0)),metricsOnly?`${unknown} unknown exposures`:'Participation is not a quality score'),stat('Median star count',fmt(stars),g?(legacy?'Legacy depth-included population':'Measured-frame population'):'Select a filter group'),stat(metricsOnly?'Median HFR':'Common patches',metricsOnly?fmt(g?.median_hfr)+' px':g?fmt(g.common_patches)+' / '+fmt(g.candidate_patches):'—',metricsOnly?'Measured-frame population':'Fixed footprint across depth'));
+ $('reference').textContent=metricsOnly?'Depth analysis not requested. Registration, normalized noise and depth curves are unavailable.':g?'Reference: '+fmt(g.reference)+' · '+fmt(g.integration_seconds)+' depth-included seconds · '+g.unknown_exposures+' unknown exposures.':'Select a filter to view its depth reference.';
+ warnings('groupWarnings',g?g.warnings:[]);
+ drawHealth(g);if(!metricsOnly)drawDepth(g);drawTable(g);
+}
+function drawTimings() {
+ const tm=report.timings;
+ if(legacy||!tm){$('timings').append(node('p','Timings unavailable in this legacy report.','muted'));return;}
+ const list=node('div',null,'runtime');
+ for(const [label,key] of [['Read','read_seconds'],['Measurement','measurement_seconds'],['Registration','registration_seconds'],['Sampling','sampling_seconds'],['Replay','replay_seconds']]){
+  const row=node('div',null,'runtime-row'),track=node('div',null,'track'),fill=node('div',null,'fill');
+  fill.style.width=Math.max(0,Math.min(100,100*tm[key]/Math.max(tm.total_seconds,1e-20)))+'%';track.append(fill);
+  row.append(node('span',label),track,node('b',fmt(tm[key])+' s'));list.append(row);
+ }
+ $('timings').append(list,node('p','Total elapsed · '+fmt(tm.total_seconds)+' s','runtime-total'));
+}
+for(const [i,g] of report.groups.entries()) {const option=node('option',groupLabel(g));option.value=String(i);$('filter').append(option);}
+const all=node('option','All filter/components');all.value='all';$('filter').append(all);
+$('mode').textContent=metricsOnly?'Metrics only':'Metrics + integration depth';
+$('depthPanel').hidden=metricsOnly;$('charts').classList.toggle('metrics-only',metricsOnly);
+$('schema').textContent=`Schema ${report.schema_version} · algorithm ${report.algorithm_version}`;
+warnings('warnings',report.warnings);drawTimings();
+for(const id of ['filter','axis','metric','healthAxis'])$(id).addEventListener('change',draw);
+$('search').addEventListener('input',()=>drawTable(currentGroup()));
+// Export the embedded payload verbatim, including all filters and frames.
+// The browser releases this document-owned URL when the report is closed.
+$('downloadJson').href=URL.createObjectURL(new Blob([$('data').textContent.trim()+'\n'],{type:'application/json;charset=utf-8'}));
+$('theme').setAttribute('aria-pressed',String(document.documentElement.dataset.theme==='dark'));
+$('theme').addEventListener('click',()=>{
+ const dark=document.documentElement.dataset.theme!=='dark';
+ document.documentElement.dataset.theme=dark?'dark':'light';
+ $('theme').setAttribute('aria-pressed',String(dark));
+ try { localStorage.setItem('seiza-report-theme',dark?'dark':'light'); } catch (_) { /* The toggle still works without persistence. */ }
+});
+$('print').addEventListener('click',()=>window.print());
+draw();
+</script>
+</body>
+</html>

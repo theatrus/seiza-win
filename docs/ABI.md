@@ -3,10 +3,21 @@
 `seiza-cabi.dll` deliberately exposes a small C ABI rather than Rust symbols.
 The same API is statically linked by the macOS app and dynamically loaded by
 the Windows app. Its implementation lives in the upstream Seiza workspace;
-this repository resolves the published crates.io crate through `Cargo.lock`
-rather than maintaining a Windows fork or using a Git dependency.
+this repository resolves the published Seiza dependencies through `Cargo.lock`.
+Windows patches `seiza-analysis` 0.28.0 locally for progress and cancellation.
+The packaged build metadata records the C ABI source revision and the analysis
+patch version. See the [analysis source notice](../rust/seiza-analysis/UPSTREAM.md).
 
 Rules:
+
+- Windows calls `seiza_win_analyze_project_json` once for the collection.
+  The platform adapter passes through frame and depth progress and returns
+  rendered HTML with measured and total source-file counts. The callback
+  borrows its UTF-8 JSON payload for the duration of the call and returns zero
+  to cancel. The caller releases returned result and error strings with
+  `seiza_win_string_free`. Cancellation drops native samples and the managed
+  writer checks the token before publishing. Failed measurements stay visible
+  in the report.
 
 - Opaque image handles own their pixel and metadata buffers.
 - A handle remains alive until the host calls its matching free function.

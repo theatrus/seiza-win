@@ -2,6 +2,7 @@
 //! uses full catalog sets for combined installation. Downloads, cache,
 //! hashing and atomic installation come from seiza-download.
 use seiza::catalog::{ObjectDistances, StarDistanceCatalog};
+mod analysis;
 mod color;
 mod color_tools;
 mod sky_overlap;

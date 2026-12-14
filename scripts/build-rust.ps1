@@ -143,6 +143,7 @@ if ($Test) {
     # clean runner no earlier build exists to satisfy their Exists conditions.
     $thumbnailCommand += " && cargo build --package seiza-thumbnail-provider --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
     $platformCommand += " && cargo build --package seiza-platform --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
+    $platformCommand += " && cargo test --package seiza-analysis --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
     # Dependency dev-targets must run from the published archive, not the
     # application workspace. The shipped DLL still uses the application lock.
     $platformCommand += " && cargo test --manifest-path `"$($parallaxPackage.manifest_path)`" --package seiza-parallax --lib --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
@@ -175,6 +176,7 @@ try {
         commit = $resolvedRevision
         repository = "https://github.com/theatrus/seiza"
         parallaxVersion = [string]$parallaxPackage.version
+        analysisPatch = "0.28.0-progress-cancellation"
     }
     $buildInfo = $buildInfo | ConvertTo-Json -Compress
     $buildInfoPath = Join-Path $targetDirectory "seiza-build-info.json"

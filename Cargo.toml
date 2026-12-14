@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "rust/seiza-analysis",
     "rust/seiza-cabi-pin",
     "rust/seiza-thumbnail-provider",
     "rust/seiza-platform",
@@ -9,6 +10,7 @@ members = [
 # Published Seiza dependencies are pinned together for the Windows app.
 [workspace.dependencies]
 seiza = "=0.72.1"
+seiza-analysis = "=0.28.0"
 seiza-cabi = "=0.72.1"
 seiza-compose = "=0.17.0"
 seiza-stacking = "=0.81.0"
@@ -17,3 +19,7 @@ seiza-xisf = "=0.16.0"
 seiza-image-io = "=0.20.0"
 seiza-stretch = "=0.9.0"
 seiza-download = "=0.16.0"
+
+[patch.crates-io]
+# Published analysis 0.28.0 with progress and cancellation checkpoints.
+seiza-analysis = { path = "rust/seiza-analysis" }

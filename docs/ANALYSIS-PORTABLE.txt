@@ -1,0 +1,43 @@
+Seiza analysis portable test build - Windows x64
+
+RUN
+1. Extract the entire ZIP to a writable folder on Windows 11 24H2 or newer.
+2. Close all running copies of Seiza. Leave the installed version installed.
+3. Run Seiza.App.exe from the extracted folder.
+4. Open a folder or TXT/CSV image list for one panel/pointing.
+5. Click Analysis report in the toolbar (or its overflow menu).
+6. Follow frame counts, phase percentage and estimated remaining phase time.
+   Choose Cancel to stop, or wait and choose Open report or Close.
+
+The open collection's FITS/XISF files are analyzed together using seiza-analysis.
+The engine supports monochrome, Bayer and RGB images. Color has individual
+component rows in the report. The dialog counts each source file once, including
+unreadable files. Progress shows the current operation and filename, then depth
+replay progress. Each phase estimates remaining time after two units complete.
+Cancel stops at the next safe checkpoint after the active read, measurement or
+registration. Cancelled runs discard temporary samples before saving a report.
+Sources are not modified. Reports are saved under %LOCALAPPDATA%\Seiza\AnalysisReports
+with unique names, and remain available if you choose not to open the browser.
+
+SIDE-BY-SIDE
+This is a self-contained, unsigned development build. No installation, file
+association changes, or Explorer extension registration is required. It uses
+the same per-user settings/cache and single-instance key as the installed app.
+Do not run both copies at once or install an app update from the test copy.
+To remove it, close the app and delete the extracted folder. Saved reports
+and the installed application remain.
+
+CORE
+Seiza/C ABI 0.72.1 uses the published analysis 0.28.0 as its baseline.
+The packaged seiza-build-info.json records the compiled native revision.
+The local progress/cancellation patch is described in ANALYSIS-PATCH.md and
+recorded separately in build metadata.
+
+SMOKE TEST
+Try a real mono image list with several frames of one pointing. Confirm that
+the dialog remains responsive, frame counts and ETA update, and Open report opens
+the saved interactive HTML in your default browser. Run again and choose Close;
+confirm both saved reports remain. Try a Bayer or RGB image list and verify that
+the report shows components while the dialog counts files. Include an unreadable
+frame and check its report row. Cancel a longer run and verify the saved report
+count stays the same and another run can start normally.
