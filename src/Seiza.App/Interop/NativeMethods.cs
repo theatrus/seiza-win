@@ -314,6 +314,16 @@ internal static partial class NativeMethods
         nint context,
         out nint error);
 
+    [LibraryImport(LibraryName, EntryPoint = "seiza_live_stacker_retain_frames_for_reintegration", StringMarshalling = StringMarshalling.Utf8)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static partial bool RetainStackFrames(nint stacker, string directory, out nint error);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_live_stacker_finish_reintegration", StringMarshalling = StringMarshalling.Utf8)]
+    internal static unsafe partial nint FinishReintegration(
+        ref nint stacker, float lowSigma, float highSigma, string directory, nint cancelSignal,
+        delegate* unmanaged[Cdecl]<uint, nuint, nuint, nint, void> progress,
+        nint context, out nint error);
+
     [LibraryImport(LibraryName, EntryPoint = "seiza_live_stacker_finish")]
     internal static partial nint FinishLiveStacker(ref nint stacker, out nint error);
 

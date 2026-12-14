@@ -239,7 +239,7 @@
                                 <NumberBox x:Name="WarmupBox" Grid.Column="2" Header="Warmup frames" Minimum="2" Maximum="100" SmallChange="1" Value="5" ValueChanged="Options_ValueChanged" />
                             </Grid>
                             <ToggleSwitch
-                                x:Name="RemoveTransientsToggle"
+                                x:Name="RemoveTransientsToggle" Toggled="Options_Changed"
                                 Header="Remove transients after stacking"
                                 IsOn="True" />
                             <TextBlock
@@ -391,6 +391,8 @@
                     <Expander x:Name="RegistrationLimitsExpander" Header="Registration and memory limits" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Margin="0,12,0,0" Spacing="10">
                             <StackPanel x:Name="MosaicOptionsPanel" Visibility="Collapsed" Spacing="8">
+                                <ToggleSwitch x:Name="MosaicBackgroundToggle" Header="Match panel backgrounds in overlaps" IsOn="False" Toggled="Options_Changed" />
+                                <TextBlock x:Name="MosaicBackgroundHelp" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ToggleSwitch x:Name="MosaicDefectsToggle" Header="Learn sensor defects from dithered lights" IsOn="True" Toggled="Options_Changed" />
                                 <TextBlock Text="Uses groups of at least three raw lights without a master dark or per-light calibration. Turn off for undithered exposures." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ToggleSwitch x:Name="AutoCanvasLimitToggle" Header="Automatic canvas memory limit" IsOn="True" Toggled="Options_Changed" />

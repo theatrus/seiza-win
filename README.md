@@ -734,7 +734,9 @@ discards the result; source identities are checked around the whole review.
 - **Remove transients after stacking**, on by default, reads every accepted
   frame in three passes and rejects satellite and aircraft trails that rejection
   kept in the first frames. If the stack cannot be read again, Seiza saves
-  the ordinary stack and says why.
+  the ordinary stack and says why, except when you explicitly request
+  [mosaic background matching](docs/MOSAIC-STACKING.md#match-panel-backgrounds-in-overlaps).
+  That option requires successful final integration.
 
 The toolbar's **Stack…** and **Build masters** buttons open separate windows,
 even with no images open. Both windows offer **Add frames → Choose

@@ -78,6 +78,8 @@ internal sealed class ImageStackOptions
     /// </summary>
     public bool RemoveTransients { get; set; } = true;
 
+    public bool MatchMosaicBackgrounds { get; set; }
+
     /// <summary>The low sigma for transient removal; zero selects the native default.</summary>
     public float TransientLowSigma => Rejection == StackRejectionMode.DeltaSigma
         ? (float)SigmaLow
@@ -110,6 +112,11 @@ internal sealed class ImageStackOptions
             if (CanvasMode == StackCanvasMode.Expanded && Normalization == StackNormalizationMode.Local)
             {
                 return "Expanded mosaic canvases do not support Local normalization. Choose Local background, Global, or None.";
+            }
+            if (MatchMosaicBackgrounds && (CanvasMode != StackCanvasMode.Expanded || !RemoveTransients ||
+                Normalization == StackNormalizationMode.None))
+            {
+                return "Matching panel backgrounds requires an expanded mosaic, normalization and final transient removal.";
             }
             if (GpuMemoryMib is < 1 or > MaximumGpuMemoryMib)
             {
@@ -206,7 +213,8 @@ internal sealed class ImageStackOptions
                 StackDemosaic.Mhc => "mhc",
                 StackDemosaic.Bilinear => "bilinear",
                 _ => null,
-            }, LearnedDefects, UseGpu && !TraceGpu && GpuMemoryMib is null ? null : GpuPayload());
+            }, LearnedDefects, UseGpu && !TraceGpu && GpuMemoryMib is null ? null : GpuPayload(),
+            MatchMosaicBackgrounds);
         return JsonSerializer.Serialize(
             payload,
             SeizaJsonSerializerContext.Default.StackOptionsPayload);
@@ -548,6 +556,8 @@ internal sealed record ImageStackRequest(
     ImageStackCalibration Calibration)
 {
     public LibraryPreparedPlan? LibraryPlan { get; init; }
+    /// <summary>Preintegrated panels can use a central projection after sorting.</summary>
+    public bool PrestackedPanels { get; init; }
     /// <summary>Explicit mosaic anchor. Other lights retain their capture-time order.</summary>
     public string? MosaicReferencePath { get; init; }
     /// <summary>
@@ -703,7 +713,7 @@ internal sealed record ImageStackProgress(
 
 /// <summary>
 /// One native transient-removal progress report: the pass (0 while
-/// estimating, 1 while integrating), the zero-based frame about to be read,
+/// estimating, 1 while refining, 2 while integrating), the zero-based frame about to be read,
 /// and the number of accepted frames.
 /// </summary>
 internal readonly record struct ImageStackReintegrationProgress(
@@ -747,6 +757,36 @@ internal static class ImageStackTransientRemoval
             : $"Transients were not removed; the stack was saved without that step. {reason.Trim()}";
 }
 
+internal sealed record MosaicResidualCell(double RmsPixels, int Panels, int Pairs)
+{
+    // An older Core or a resumed canvas has no grid. A null cell only
+    // means this part of the sensor lacks enough matched pairs.
+    internal static MosaicResidualCell?[]? ReadGrid(JsonElement lens)
+    {
+        if (lens.ValueKind != JsonValueKind.Object ||
+            !lens.TryGetProperty("sensorRegions", out JsonElement cells) ||
+            cells.ValueKind != JsonValueKind.Array || cells.GetArrayLength() != 9)
+            return null;
+
+        var grid = new MosaicResidualCell?[9];
+        for (int i = 0; i < grid.Length; i++)
+        {
+            JsonElement cell = cells[i];
+            if (cell.ValueKind == JsonValueKind.Null) continue;
+            if (cell.ValueKind != JsonValueKind.Object ||
+                !cell.TryGetProperty("rmsPixels", out var rms) || rms.ValueKind != JsonValueKind.Number ||
+                !rms.TryGetDouble(out double value) || !double.IsFinite(value) || value < 0 ||
+                !cell.TryGetProperty("panels", out var panels) || panels.ValueKind != JsonValueKind.Number ||
+                !panels.TryGetInt32(out int n) || n <= 0 ||
+                !cell.TryGetProperty("pairs", out var pairs) || pairs.ValueKind != JsonValueKind.Number ||
+                !pairs.TryGetInt32(out int count) || count <= 0)
+                return null;
+            grid[i] = new(value, n, count);
+        }
+        return grid;
+    }
+}
+
 /// <summary>
 /// One written stack. <c>TransientRemovalNote</c> says why the optional
 /// transient-removal step did not run, or is null when it ran or was off.
@@ -760,7 +800,8 @@ internal sealed record ImageStackResult(
     string? SnrWarning,
     string? TransientRemovalNote = null,
     StackAlignmentReferenceSelection? ReferenceSelection = null,
-    string? CanvasNote = null);
+    string? CanvasNote = null,
+    IReadOnlyList<MosaicResidualCell?>? SensorRegions = null);
 
 internal sealed record ImageStackBatchResult(IReadOnlyList<ImageStackResult> Results)
 {
@@ -816,7 +857,8 @@ internal sealed record StackOptionsPayload(
     [property: JsonPropertyName("interpolation"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Interpolation,
     [property: JsonPropertyName("demosaic"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Demosaic,
     [property: JsonPropertyName("defects"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Defects,
-    [property: JsonPropertyName("gpu"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StackGpuPayload? Gpu);
+    [property: JsonPropertyName("gpu"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StackGpuPayload? Gpu,
+    [property: JsonPropertyName("matchMosaicBackgrounds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MatchMosaicBackgrounds);
 
 internal sealed record StackGpuPayload(
     [property: JsonPropertyName("enabled")] bool Enabled,
