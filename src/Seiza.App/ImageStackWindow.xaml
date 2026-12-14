@@ -391,6 +391,8 @@
                     <Expander x:Name="RegistrationLimitsExpander" Header="Registration and memory limits" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Margin="0,12,0,0" Spacing="10">
                             <StackPanel x:Name="MosaicOptionsPanel" Visibility="Collapsed" Spacing="8">
+                                <ToggleSwitch x:Name="MosaicDefectsToggle" Header="Learn sensor defects from dithered lights" IsOn="True" Toggled="Options_Changed" />
+                                <TextBlock Text="Uses groups of at least three lights without a master dark or per-light calibration. Turn off for undithered exposures." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ToggleSwitch x:Name="AutoCanvasLimitToggle" Header="Automatic canvas memory limit" IsOn="True" Toggled="Options_Changed" />
                                 <NumberBox x:Name="CanvasLimitBox" Header="Maximum canvas (million samples, pixels × channels)" Visibility="Collapsed" Minimum="1" Maximum="1024" SmallChange="16" Value="256" ValueChanged="Options_ValueChanged" />
                                 <TextBlock Text="Seiza sizes the canvas from the aligned panels. The automatic limit budgets up to 75% of available memory at about 40 bytes per sample. RGB uses three samples per pixel." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

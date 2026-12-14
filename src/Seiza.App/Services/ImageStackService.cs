@@ -1,9 +1,46 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Seiza.App.Interop;
 using Seiza.App.Models;
 
 namespace Seiza.App.Services;
 
-internal static class ImageStackService
+internal static partial class ImageStackService
 {
+    [LibraryImport("seiza_cabi", EntryPoint = "seiza_stack_mosaic_order_json", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint MosaicOrder(string paths, out nint error);
+
+    [LibraryImport("seiza_cabi", EntryPoint = "seiza_read_capture_time_json", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint CaptureTime(string path, out nint error);
+
+    internal static string[] OrderMosaicInputs(IReadOnlyList<string> inputs, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string[] paths = inputs.Select(Path.GetFullPath).ToArray();
+        string json = JsonSerializer.Serialize(paths, SeizaJsonSerializerContext.Default.StringArray);
+        nint result;
+        nint error;
+        try
+        {
+            result = MosaicOrder(json, out error);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // The published core exposes only the single-file header reader.
+            return paths.OrderByDescending(path =>
+            {
+                token.ThrowIfCancellationRequested();
+                nint value = CaptureTime(path, out nint failure);
+                if (value == 0) throw NativeString.TakeError(failure, $"Could not read capture time for {path}.");
+                using var doc = JsonDocument.Parse(NativeString.TakeOwned(value, string.Empty));
+                return doc.RootElement.GetProperty("captureTime").GetString();
+            }, StringComparer.Ordinal).ThenBy(path => path, StringComparer.Ordinal).ToArray();
+        }
+        if (result == 0) throw NativeString.TakeError(error, "Could not order mosaic lights.");
+        using var order = JsonDocument.Parse(NativeString.TakeOwned(result, string.Empty));
+        return order.RootElement.EnumerateArray().Select(index => paths[index.GetInt32()]).ToArray();
+    }
+
     public static async Task<ImageStackBatchResult> StackBatchAsync(
         IReadOnlyList<ImageStackJob> jobs,
         IProgress<ImageStackProgress>? progress,
@@ -82,6 +119,18 @@ internal static class ImageStackService
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (request.Options.CanvasMode == StackCanvasMode.Expanded)
+        {
+            progress?.Invoke(new ImageStackProgress(ImageStackProgressPhase.Preparing,
+                "Ordering mosaic lights by capture time...", 0, request.Inputs.Count, 0, 0));
+            // The detector samples by index. Plan and push this same sequence.
+            string[] paths = await Task.Run(() => OrderMosaicInputs(request.Inputs, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+            ImageStackOptions options = request.Options.Copy();
+            options.LearnDefects = options.LearnDefects && paths.Length >= 3 &&
+                request.LibraryPlan is null && request.Calibration.DarkPath is null;
+            request = request with { Inputs = paths, Options = options };
+        }
         progress?.Invoke(new ImageStackProgress(
             ImageStackProgressPhase.Preparing,
             request.Options.LearnDefects ? "Learning sensor defects from dithered lights…" : "Opening reference image…",
@@ -295,7 +344,12 @@ internal static class ImageStackService
                     snrWarning,
                     transientNote,
                     referenceSelection,
-                    session.CanvasNote);
+                    session.CanvasNote is string note
+                        ? $"{note} Newest first, starting with {Path.GetFileName(orderedInputs[0])}. " +
+                          (preparedOptions.LearnedDefects is JsonElement map
+                              ? $"Learned {map.GetProperty("pixels").GetArrayLength():N0} sensor defects from {map.GetProperty("frames").GetInt32()} lights."
+                              : "Defect learning off.")
+                        : null);
             }
         }
         finally

@@ -513,7 +513,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         MosaicOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         CanvasLimitBox.Visibility = AutoCanvasLimitToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         CanvasModeHelpText.Text = expanded
-            ? "Combine overlapping fields into a larger image."
+            ? "Combine overlapping fields, newest exposure first. File paths break capture-time ties."
             : "Align exposures to a reference frame.";
         SharedAlignmentToggle.IsEnabled = StackingCoreCapabilities.Current.SupportsReferenceImage &&
             (!expanded || SharedAlignmentToggle.IsOn);
@@ -547,6 +547,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             ? Visibility.Visible
             : Visibility.Collapsed;
         bool automaticCalibration = SelectedTag(CalibrationSourcePicker) == "Automatic";
+        LearnDefectsToggle.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        MosaicDefectsToggle.IsEnabled = !automaticCalibration && _calibration.DarkPath is null;
         _graded.SummaryView.Visibility = automaticCalibration ? Visibility.Visible : Visibility.Collapsed;
         int masters = new[] { _calibration.BiasPath, _calibration.DarkPath, _calibration.FlatPath }.Count(p => p is not null);
         MasterCountText.Visibility = automaticCalibration ? Visibility.Collapsed : Visibility.Visible;
@@ -678,7 +680,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             ? StackCfaIntegration.BayerDrizzle
             : StackCfaIntegration.Demosaic,
         SuppressHotPixels = SuppressHotPixelsToggle.IsOn,
-        LearnDefects = LearnDefectsToggle.IsOn,
+        LearnDefects = SelectedTag(CanvasModePicker) == "Expanded"
+            ? MosaicDefectsToggle.IsOn && SelectedTag(CalibrationSourcePicker) != "Automatic" && _calibration.DarkPath is null
+            : LearnDefectsToggle.IsOn,
         CosmeticLowSigma = CosmeticLowSigmaBox.Value,
         CosmeticHighSigma = CosmeticHighSigmaBox.Value,
         Rejection = SelectedTag(RejectionPicker) == "None"
