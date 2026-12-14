@@ -210,6 +210,10 @@ internal static partial class ImageStackService
                 cancellationToken).ConfigureAwait(false);
         }
         await using ImageStackSession session = opened;
+        string? mosaicScratch = preparedOptions.MatchMosaicBackgrounds
+            ? Path.GetDirectoryName(Path.GetFullPath(request.OutputPath)) : null;
+        if (mosaicScratch is not null)
+            await session.RetainMosaicFramesAsync(mosaicScratch, cancellationToken).ConfigureAwait(false);
         string[] orderedInputs = request.InputsStartingWith(
             referenceSelection?.ChannelReferencePath ?? opened.SelectedReferencePath ?? request.Inputs[0]);
         bool referenceIntegrated = request.AlignmentReferencePath is null && preparedOptions.CanvasMode != StackCanvasMode.Expanded;
@@ -308,8 +312,9 @@ internal static partial class ImageStackService
             string? transientNote = null;
             if (request.Options.RemoveTransients)
             {
-                (cleaned, transientNote) = await TryRemoveTransientsAsync(
+                (cleaned, transientNote) = await ReintegrateAsync(
                     session,
+                    mosaicScratch,
                     request,
                     progress,
                     counts.AcceptedFrames,
@@ -351,6 +356,7 @@ internal static partial class ImageStackService
                     referenceSelection,
                     session.CanvasNote is string note
                         ? $"{note} " +
+                          (mosaicScratch is null ? string.Empty : "Final integration ran with overlap matching enabled. ") +
                           (request.MosaicReferencePath is null
                               ? $"Newest first, starting with {Path.GetFileName(orderedInputs[0])}. "
                               : $"Using {Path.GetFileName(orderedInputs[0])} as the mosaic reference. ") +
@@ -372,11 +378,12 @@ internal static partial class ImageStackService
     /// <summary>
     /// Integrates the accepted frames again with leave-one-out rejection.
     /// Returns the cleaned snapshot, or a note saying why the step did not
-    /// run. Cancellation propagates; any other failure becomes a note so the
-    /// ordinary stack is still written.
+    /// run. Only optional transient cleanup may fall back to the live stack.
+    /// Explicit panel matching and cancellation propagate failures.
     /// </summary>
-    private static async Task<(ImageStackSnapshot? Snapshot, string? Note)> TryRemoveTransientsAsync(
+    private static async Task<(ImageStackSnapshot? Snapshot, string? Note)> ReintegrateAsync(
         ImageStackSession session,
+        string? mosaicScratch,
         ImageStackRequest request,
         Action<ImageStackProgress>? progress,
         int acceptedFrames,
@@ -389,13 +396,17 @@ internal static partial class ImageStackService
                 .ConfigureAwait(false);
             if (state.ReintegrationUnavailable is string reason)
             {
+                if (mosaicScratch is not null)
+                    throw new SeizaCoreException($"Cannot match mosaic backgrounds. {reason}");
                 return (null, ImageStackTransientRemoval.NotRemovedNote(reason));
             }
 
             void Report(ImageStackReintegrationProgress update) =>
                 progress?.Invoke(new ImageStackProgress(
                     ImageStackProgressPhase.RemovingTransients,
-                    ImageStackTransientRemoval.Message(update),
+                    mosaicScratch is null ? ImageStackTransientRemoval.Message(update)
+                        : update.Pass == 0 ? "Matching panel backgrounds..."
+                        : $"Integrating mosaic with overlap matching ({update.Index + 1}/{update.Count})",
                     request.Inputs.Count,
                     request.Inputs.Count,
                     acceptedFrames,
@@ -403,18 +414,18 @@ internal static partial class ImageStackService
                     ImageStackTransientRemoval.Fraction(update)));
 
             Report(new ImageStackReintegrationProgress(0, 0, acceptedFrames));
-            ImageStackSnapshot snapshot = await session.ReintegrateAsync(
-                request.Options.TransientLowSigma,
-                request.Options.TransientHighSigma,
-                new InlineProgress<ImageStackReintegrationProgress>(Report),
-                cancellationToken).ConfigureAwait(false);
+            var reporter = new InlineProgress<ImageStackReintegrationProgress>(Report);
+            float low = request.Options.TransientLowSigma, high = request.Options.TransientHighSigma;
+            ImageStackSnapshot snapshot = mosaicScratch is null
+                ? await session.ReintegrateAsync(low, high, reporter, cancellationToken).ConfigureAwait(false)
+                : await session.FinishMosaicAsync(low, high, reporter, mosaicScratch, cancellationToken).ConfigureAwait(false);
             return (snapshot, null);
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (mosaicScratch is null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return (null, ImageStackTransientRemoval.NotRemovedNote(exception.Message));

@@ -504,6 +504,14 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
         CancellationToken cancellationToken = default) =>
         RunAsync(CreateExportSnapshot, cancellationToken);
 
+    internal Task RetainMosaicFramesAsync(string directory, CancellationToken token) =>
+        RunAsync(handle =>
+        {
+            if (!NativeMethods.RetainStackFrames(handle.DangerousGetHandle(), directory, out nint error))
+                throw NativeString.TakeError(error, "Could not reserve mosaic scratch storage.");
+            FreeUnexpectedError(error);
+        }, token);
+
     /// <summary>
     /// Integrates every accepted frame again from its source file with
     /// leave-one-out rejection and returns the result as a new snapshot.
@@ -514,11 +522,21 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
     /// <paramref name="progress"/> is reported synchronously on the worker
     /// thread before each frame is read.
     /// </remarks>
-    public async Task<ImageStackSnapshot> ReintegrateAsync(
+    public Task<ImageStackSnapshot> ReintegrateAsync(
         float lowSigma,
         float highSigma,
         IProgress<ImageStackReintegrationProgress>? progress,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ReplayAsync(lowSigma, highSigma, progress, null, cancellationToken);
+
+    // Unlike the preview replay, final mosaic replay frees the live canvas before
+    // allocating the output. A consumed handle cannot be used for a fallback.
+    internal Task<ImageStackSnapshot> FinishMosaicAsync(float lowSigma, float highSigma,
+        IProgress<ImageStackReintegrationProgress>? progress, string directory, CancellationToken cancellationToken) =>
+        ReplayAsync(lowSigma, highSigma, progress, directory, cancellationToken);
+
+    private async Task<ImageStackSnapshot> ReplayAsync(float lowSigma, float highSigma,
+        IProgress<ImageStackReintegrationProgress>? progress, string? finishDirectory, CancellationToken cancellationToken)
     {
         if (!float.IsFinite(lowSigma) || lowSigma < 0)
         {
@@ -545,13 +563,21 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
             signal);
 
         return await RunAsync(
-            handle => Reintegrate(
-                handle,
-                lowSigma,
-                highSigma,
-                signal,
-                progress,
-                cancellationToken),
+            handle =>
+            {
+                try
+                {
+                    return Reintegrate(handle, lowSigma, highSigma, signal, progress, finishDirectory, cancellationToken);
+                }
+                finally
+                {
+                    if (handle.IsClosed)
+                    {
+                        _handle = null;
+                        _finished = true;
+                    }
+                }
+            },
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -938,6 +964,7 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
         float highSigma,
         SafeCancelSignalHandle signal,
         IProgress<ImageStackReintegrationProgress>? progress,
+        string? finishDirectory,
         CancellationToken cancellationToken)
     {
         string[] protectedPaths = GetProtectedPaths(handle);
@@ -946,14 +973,12 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
         nint rawSnapshot;
         try
         {
-            rawSnapshot = NativeMethods.ReintegrateLiveStacker(
-                handle.DangerousGetHandle(),
-                lowSigma,
-                highSigma,
-                signal.DangerousGetHandle(),
-                &ReintegrateProgressCallback,
-                callbackState.IsAllocated ? GCHandle.ToIntPtr(callbackState) : 0,
-                out error);
+            nint context = callbackState.IsAllocated ? GCHandle.ToIntPtr(callbackState) : 0;
+            rawSnapshot = finishDirectory is null
+                ? NativeMethods.ReintegrateLiveStacker(handle.DangerousGetHandle(), lowSigma, highSigma,
+                    signal.DangerousGetHandle(), &ReintegrateProgressCallback, context, out error)
+                : handle.FinishReintegration(lowSigma, highSigma, finishDirectory,
+                    signal.DangerousGetHandle(), &ReintegrateProgressCallback, context, out error);
         }
         finally
         {

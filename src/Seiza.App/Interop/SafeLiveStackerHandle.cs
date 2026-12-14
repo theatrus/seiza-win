@@ -15,6 +15,23 @@ internal sealed class SafeLiveStackerHandle : SafeHandleZeroOrMinusOneIsInvalid
         nint liveHandle = DangerousGetHandle();
         nint snapshot = NativeMethods.FinishLiveStacker(ref liveHandle, out error);
 
+        ObserveConsumption(liveHandle);
+        return snapshot;
+    }
+
+    internal unsafe nint FinishReintegration(float low, float high, string directory, nint cancel,
+        delegate* unmanaged[Cdecl]<uint, nuint, nuint, nint, void> progress,
+        nint context, out nint error)
+    {
+        nint liveHandle = DangerousGetHandle();
+        nint snapshot = NativeMethods.FinishReintegration(ref liveHandle, low, high, directory, cancel,
+            progress, context, out error);
+        ObserveConsumption(liveHandle);
+        return snapshot;
+    }
+
+    private void ObserveConsumption(nint liveHandle)
+    {
         // Native finalization consumes every non-null handle it accepts, even
         // when producing the snapshot fails. Honor the pointer-to-handle
         // contract so SafeHandle never releases consumed Rust state twice.
@@ -26,8 +43,6 @@ internal sealed class SafeLiveStackerHandle : SafeHandleZeroOrMinusOneIsInvalid
         {
             SetHandle(liveHandle);
         }
-
-        return snapshot;
     }
 
     protected override bool ReleaseHandle()

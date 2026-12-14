@@ -54,6 +54,43 @@ bound processing; there is no 512-light selection cap.
 Windows 0.8.8 controls shown with a synthetic 513-light selection. This
 checks selection admission and layout; it is not an integration benchmark.
 
+## Match panel backgrounds in overlaps
+
+For flat-calibrated lights with similar gains, try **Match panel backgrounds
+in overlaps** under **Registration and memory limits**. Choose **Global**
+or **Local background** normalization and leave **Remove transients after
+stacking** on. The option starts off. Fixed canvases and live stacks keep
+their existing behavior.
+
+During final integration Core estimates differences between overlapping
+panels. Strong vignetting or inconsistent gains can bias those differences.
+Compare matching on and off with the same inputs and anchor, especially
+across faint, extended emission. Registration errors and gaps in coverage
+need separate checks.
+
+Seiza keeps registered frames in temporary storage beside the output and
+releases the live canvas before the final integration. Allow roughly four
+bytes per registered pixel per channel per accepted frame, plus working
+space and the final FITS. For 111 monochrome 26 MP exposures that is about
+11 GiB for frame data alone. Seiza removes the temporary cache when the
+stack closes. If the requested final integration fails, the error is
+reported and the job does not write an unmatched substitute.
+
+### Auriga comparison
+
+![Boundary steps for four Auriga panels with matching off and on](images/mosaic-stacking/auriga-boundaries.png)
+
+The Windows batch path used 12 monochrome lights, Global normalization,
+the same anchor and frame order, and no calibration masters or learned
+defects. For each horizontal and vertical run of four 32-pixel square
+medians A, B, C, D, measure the absolute step
+`|(C - B) - ((B - A) + (D - C)) / 2|`. Require positive median coverage
+that is constant on either side and changes between B and C. Pair by
+position, direction and the two coverage counts. Of 1,242 measurements
+with matching off and 1,249 on, 1,239 qualified in both runs. The median
+fell from 1.31 to 1.17 ADU. The 99th percentile increased from 5.84 to
+6.17 ADU. This checks local transitions, not absolute photometry.
+
 ## Optional sky-panel analysis
 
 1. Open a collection and choose **Stack**. Choose the stacking mode explicitly.

@@ -158,6 +158,61 @@ public sealed class MosaicStackingTests
     }
 
     [Fact]
+    public void MatchingRequiresAnExpandedNormalizedReplay()
+    {
+        var options = new ImageStackOptions();
+        Assert.DoesNotContain("matchMosaicBackgrounds", options.ToJson());
+        options.MatchMosaicBackgrounds = true;
+        Assert.NotNull(options.ValidationMessage);
+        options.CanvasMode = StackCanvasMode.Expanded;
+        using var json = JsonDocument.Parse(options.ToJson());
+        Assert.True(json.RootElement.GetProperty("matchMosaicBackgrounds").GetBoolean());
+        options.RemoveTransients = false;
+        Assert.NotNull(options.ValidationMessage);
+        options.RemoveTransients = true;
+        options.Normalization = StackNormalizationMode.None;
+        Assert.NotNull(options.ValidationMessage);
+        options.Normalization = StackNormalizationMode.LocalBackground;
+        Assert.Null(options.ValidationMessage);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FinalMosaicConsumesTheHandleEvenOnReplayFailure(bool retain)
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string[] paths = [Path.Combine(directory, "a.fits"), Path.Combine(directory, "b.fits")];
+            StackingOptionsNativeTests.WriteStarField(paths[0], 0, bayer: false);
+            StackingOptionsNativeTests.WriteStarField(paths[1], 20, bayer: false);
+            var options = new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, MatchMosaicBackgrounds = true };
+            await using var session = await ImageStackSession.OpenExpandedAsync(paths, options, new ImageStackCalibration());
+            if (retain) await session.RetainMosaicFramesAsync(directory, CancellationToken.None);
+            foreach (string path in paths) await session.PushFrameAsync(path);
+            using var canceled = new CancellationTokenSource();
+            canceled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => session.FinishMosaicAsync(0, 0, null, directory, canceled.Token));
+            Assert.Equal(2, (await session.GetCountsAsync()).AcceptedFrames);
+            if (!retain)
+            {
+                await Assert.ThrowsAsync<SeizaCoreException>(() =>
+                    session.FinishMosaicAsync(0, 0, null, Path.Combine(directory, "missing"), CancellationToken.None));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => session.FinishAsync());
+                return;
+            }
+            await using var snapshot = await session.FinishMosaicAsync(0, 0, null, directory, CancellationToken.None);
+            Assert.Equal(2, snapshot.AcceptedFrames);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.FinishAsync());
+            Assert.Empty(Directory.EnumerateDirectories(directory));
+            await Assert.ThrowsAsync<SeizaCoreException>(() => snapshot.WriteFitsAsync(paths[0], paths));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
     public async Task PublishedCanvasMemoryCeilingIsEnforced()
     {
         string directory = Path.Combine(Path.GetTempPath(), "Seiza.App.Tests", Guid.NewGuid().ToString("N"));

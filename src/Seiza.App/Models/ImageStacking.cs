@@ -78,6 +78,8 @@ internal sealed class ImageStackOptions
     /// </summary>
     public bool RemoveTransients { get; set; } = true;
 
+    public bool MatchMosaicBackgrounds { get; set; }
+
     /// <summary>The low sigma for transient removal; zero selects the native default.</summary>
     public float TransientLowSigma => Rejection == StackRejectionMode.DeltaSigma
         ? (float)SigmaLow
@@ -110,6 +112,11 @@ internal sealed class ImageStackOptions
             if (CanvasMode == StackCanvasMode.Expanded && Normalization == StackNormalizationMode.Local)
             {
                 return "Expanded mosaic canvases do not support Local normalization. Choose Local background, Global, or None.";
+            }
+            if (MatchMosaicBackgrounds && (CanvasMode != StackCanvasMode.Expanded || !RemoveTransients ||
+                Normalization == StackNormalizationMode.None))
+            {
+                return "Matching panel backgrounds requires an expanded mosaic, normalization and final transient removal.";
             }
             if (GpuMemoryMib is < 1 or > MaximumGpuMemoryMib)
             {
@@ -206,7 +213,8 @@ internal sealed class ImageStackOptions
                 StackDemosaic.Mhc => "mhc",
                 StackDemosaic.Bilinear => "bilinear",
                 _ => null,
-            }, LearnedDefects, UseGpu && !TraceGpu && GpuMemoryMib is null ? null : GpuPayload());
+            }, LearnedDefects, UseGpu && !TraceGpu && GpuMemoryMib is null ? null : GpuPayload(),
+            MatchMosaicBackgrounds);
         return JsonSerializer.Serialize(
             payload,
             SeizaJsonSerializerContext.Default.StackOptionsPayload);
@@ -703,7 +711,7 @@ internal sealed record ImageStackProgress(
 
 /// <summary>
 /// One native transient-removal progress report: the pass (0 while
-/// estimating, 1 while integrating), the zero-based frame about to be read,
+/// estimating, 1 while refining, 2 while integrating), the zero-based frame about to be read,
 /// and the number of accepted frames.
 /// </summary>
 internal readonly record struct ImageStackReintegrationProgress(
@@ -816,7 +824,8 @@ internal sealed record StackOptionsPayload(
     [property: JsonPropertyName("interpolation"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Interpolation,
     [property: JsonPropertyName("demosaic"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Demosaic,
     [property: JsonPropertyName("defects"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Defects,
-    [property: JsonPropertyName("gpu"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StackGpuPayload? Gpu);
+    [property: JsonPropertyName("gpu"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StackGpuPayload? Gpu,
+    [property: JsonPropertyName("matchMosaicBackgrounds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MatchMosaicBackgrounds);
 
 internal sealed record StackGpuPayload(
     [property: JsonPropertyName("enabled")] bool Enabled,

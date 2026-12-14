@@ -518,6 +518,10 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private void UpdateOptionsAndValidation()
     {
         bool expanded = SelectedTag(CanvasModePicker) == "Expanded";
+        MosaicBackgroundToggle.IsEnabled = CanMatchMosaicBackgrounds();
+        MosaicBackgroundHelp.Text = MosaicBackgroundToggle.IsEnabled
+            ? "Fits differences between overlapping panels during final integration. Use flat-calibrated lights with similar gains. Vignetting can bias faint emission. Temporary files use the output drive."
+            : "Choose Global or Local background normalization and enable Remove transients after stacking to match overlaps.";
         MosaicOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         CanvasLimitBox.Visibility = AutoCanvasLimitToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         CanvasModeHelpText.Text = expanded
@@ -650,6 +654,10 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 : _calibration.ValidationMessage(selected));
     }
 
+    private bool CanMatchMosaicBackgrounds() =>
+        SelectedTag(CanvasModePicker) == "Expanded" && RemoveTransientsToggle.IsOn &&
+        SelectedTag(NormalizationPicker) is "Global" or "LocalBackground";
+
     private bool CanLearnMosaicDefects(bool automaticCalibration) =>
         !automaticCalibration && _calibration.DarkPath is null && _inputKind != StackInputKind.Panels;
 
@@ -707,6 +715,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         MaximumDriftFraction = DriftFractionBox.Value,
         MinimumOverlap = MinimumOverlapBox.Value,
         RemoveTransients = RemoveTransientsToggle.IsOn,
+        MatchMosaicBackgrounds = MosaicBackgroundToggle.IsOn && CanMatchMosaicBackgrounds(),
     };
 
     private static string? SelectedTag(ComboBox picker) =>
