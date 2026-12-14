@@ -680,7 +680,15 @@ internal static class ImageStackValidation
 internal sealed record ImageStackDisposition(
     [property: JsonPropertyName("source")] string? Source,
     [property: JsonPropertyName("accepted")] bool Accepted,
-    [property: JsonPropertyName("reason")] string? Reason);
+    [property: JsonPropertyName("reason")] string? Reason)
+{
+    [JsonPropertyName("diagnostics")]
+    public RegistrationDiagnostics? Diagnostics { get; init; }
+}
+
+internal sealed record RegistrationDiagnostics(
+    [property: JsonPropertyName("matchedStars")] int MatchedStars,
+    [property: JsonPropertyName("registrationRmsPixels")] double? RmsPixels);
 
 internal enum ImageStackProgressPhase
 {
@@ -801,7 +809,8 @@ internal sealed record ImageStackResult(
     string? TransientRemovalNote = null,
     StackAlignmentReferenceSelection? ReferenceSelection = null,
     string? CanvasNote = null,
-    IReadOnlyList<MosaicResidualCell?>? SensorRegions = null);
+    IReadOnlyList<MosaicResidualCell?>? SensorRegions = null,
+    MosaicCoverage? Coverage = null);
 
 internal sealed record ImageStackBatchResult(IReadOnlyList<ImageStackResult> Results)
 {

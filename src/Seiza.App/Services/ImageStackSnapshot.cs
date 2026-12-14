@@ -1,4 +1,5 @@
 using Seiza.App.Interop;
+using Seiza.App.Models;
 
 namespace Seiza.App.Services;
 
@@ -21,6 +22,37 @@ internal sealed class ImageStackSnapshot : IDisposable, IAsyncDisposable
     public int AcceptedFrames { get; }
 
     public int RejectedFrames { get; }
+
+    internal async Task<MosaicCoverage?> AnalyzeCoverageAsync(CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var snapshot = RequireHandle().DangerousGetHandle();
+            return await Task.Run(() => ReadCoverage(snapshot, token), token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static unsafe MosaicCoverage? ReadCoverage(nint snapshot, CancellationToken token)
+    {
+        int width = checked((int)NativeMethods.GetStackSnapshotWidth(snapshot));
+        int height = checked((int)NativeMethods.GetStackSnapshotHeight(snapshot));
+        int channels = checked((int)NativeMethods.GetStackSnapshotChannels(snapshot));
+        int length = checked(width * height * channels);
+        nint counts = NativeMethods.GetStackSnapshotCoverage(snapshot);
+        nint image = NativeMethods.GetStackSnapshotImage(snapshot);
+        if (length == 0 || NativeMethods.GetStackSnapshotDataLength(snapshot) != (nuint)length ||
+            counts == 0 || image == 0) return null;
+
+        // Both borrowed planes stay under the snapshot gate. Only the thumbnail survives.
+        return MosaicCoverage.Analyze(width, height, channels,
+            new ReadOnlySpan<uint>((void*)counts, length),
+            new ReadOnlySpan<float>((void*)image, length), token);
+    }
 
     public Task WriteFitsAsync(
         string outputPath,
