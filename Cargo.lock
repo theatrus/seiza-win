@@ -2631,9 +2631,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.72.0"
+version = "0.72.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5aa7aaa2b698ac172ee3cd76d4ba8367c3412b35945238176fc8818df12ce920"
+checksum = "f900421c9f89ddc296771879e9e7ea3d37b2feb603f9d7631e6955dcb29bc245"
 dependencies = [
  "bytes",
  "directories",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "seiza-analysis"
-version = "0.27.0"
+version = "0.28.0"
 dependencies = [
  "seiza-fits",
  "seiza-image-io",
@@ -2692,9 +2692,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-cabi"
-version = "0.72.0"
+version = "0.72.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03b727cf95ee8f01a549aa64cec44546bb5f8fc79575691e73a2a99422d9b5df"
+checksum = "fd746c2cc32bdbceb896746a1acc7a8ebcd9cf6705845d3c8f5e1d2fc9f53d59"
 dependencies = [
  "cbindgen",
  "image",
@@ -2748,9 +2748,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-compose"
-version = "0.16.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa01a50932e2ced8840c9f6646944df33e1162d467ddf453e16e73af66d24bba"
+checksum = "3100ad994f62aa06534d94a0324f22992a96d7f145d353c1d952333499c7cfa4"
 dependencies = [
  "bytemuck",
  "half",
@@ -2862,9 +2862,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-model"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e14bcf2e0b643db258c1262dd277b1c840a6e3c73f6f15491cb5c5ff4d172676"
+checksum = "e1ab3cc229b866f32ff79b179a50ea1f771ee5a51665381ed5722afbe6883e17"
 dependencies = [
  "directories",
  "half",
@@ -2905,9 +2905,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-pipeline"
-version = "0.24.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7db50b36bc2f1ff2ebd0754da9fee0a7ad9b77487f93949786d7d63c6f941c8"
+checksum = "bd8fee2409b076ea53b16f936a1bada184a12ff6a23062eb3d669f0728ad3896"
 dependencies = [
  "rayon",
  "seiza-calibration",
@@ -2975,9 +2975,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stacking"
-version = "0.80.0"
+version = "0.81.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06dea303f877935ac35236bb8c0eb0896c86dfea5a4ce35e80eeeb1c6034c09b"
+checksum = "7fb46c6a738e41d515595deb3a4153904c83998707f01c64d522d40d482d64b7"
 dependencies = [
  "bytemuck",
  "fs2",
@@ -3014,9 +3014,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stars"
-version = "0.7.6"
+version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae2161c2df7c624108b7bf08f9c7c5b5a84f25b00f8dcf4210d4b477a8a22cac"
+checksum = "daab3d9efe6463b7d84ecf306ef35d4d10b5a641b8d112f60382cf1726f07019"
 dependencies = [
  "nalgebra",
  "rayon",

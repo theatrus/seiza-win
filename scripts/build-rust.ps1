@@ -176,7 +176,7 @@ try {
         commit = $resolvedRevision
         repository = "https://github.com/theatrus/seiza"
         parallaxVersion = [string]$parallaxPackage.version
-        analysisPatch = "0.27.0-progress-cancellation"
+        analysisPatch = "0.28.0-progress-cancellation"
     }
     $buildInfo = $buildInfo | ConvertTo-Json -Compress
     $buildInfoPath = Join-Path $targetDirectory "seiza-build-info.json"

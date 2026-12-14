@@ -14,12 +14,18 @@ concurrency:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    # Our self-hosted Windows runners (Windows 11 VMs), except for pull
+    # requests from forks, which stay on GitHub's.
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]') || 'windows-latest' }}
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: true
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Self-hosted: keep target/ from earlier jobs as the Rust build cache
+          # (the runner's cleanup removes everything else).
+          clean: ${{ runner.environment == 'github-hosted' }}
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -58,20 +64,20 @@ jobs:
       # which is the budget releases depend on. Authenticode is applied by
       # release.yml alone.
       - name: Build all-users MSI
-        run: dotnet build packaging\windows\Seiza.App.wixproj -c Release -p:SeizaVersion=0.10.2
+        run: dotnet build packaging\windows\Seiza.App.wixproj -c Release -p:SeizaVersion=0.10.3
 
       - name: Package the portable Windows build
         if: github.event_name == 'pull_request'
         run: .\scripts\build-portable.ps1 -UseExistingPublish
 
       - name: Test native loading without the VC++ runtime
-        run: .\.github\scripts\test-windows-native-loader.ps1 -Directory .\artifacts\publish\win-x64 -Msi .\dist\seiza-0.10.2-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-native-loader.ps1 -Directory .\artifacts\publish\win-x64 -Msi .\dist\seiza-0.10.3-windows-x86_64.msi
 
       - name: Test inference through the packaged ONNX Runtime
         run: python .github/scripts/test-windows-model-runtime.py --directory artifacts/publish/win-x64
 
       - name: Verify installer Finish launch action
-        run: .\.github\scripts\test-windows-installer-launch.ps1 -Msi .\dist\seiza-0.10.2-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-installer-launch.ps1 -Msi .\dist\seiza-0.10.3-windows-x86_64.msi
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
@@ -93,7 +99,7 @@ jobs:
           compression-level: 0
 
       - name: Smoke-test Windows installer
-        run: .\.github\scripts\test-windows-installer.ps1 -Msi .\dist\seiza-0.10.2-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-installer.ps1 -Msi .\dist\seiza-0.10.3-windows-x86_64.msi
 
       - name: Reject upgrades when the previous uninstall fails
-        run: .\.github\scripts\test-windows-installer-upgrade.ps1 -Msi .\dist\seiza-0.10.2-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-installer-upgrade.ps1 -Msi .\dist\seiza-0.10.3-windows-x86_64.msi

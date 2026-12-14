@@ -1,7 +1,7 @@
 # Local analysis observer patch
 
-This source comes from [seiza-analysis 0.27.0 on crates.io](https://crates.io/crates/seiza-analysis/0.27.0),
-published from [the Seiza 0.72.0 release commit](https://github.com/theatrus/seiza/tree/cc057e08434f27a3335203cdf9c6dc3125c206f7/seiza-analysis).
+This source comes from [seiza-analysis 0.28.0 on crates.io](https://crates.io/crates/seiza-analysis/0.28.0),
+published from [the Seiza 0.72.1 release commit](https://github.com/theatrus/seiza/tree/b69f538d49c53d127ecb71c9fde014d676d91cbe/seiza-analysis).
 The Apache 2.0 license is included.
 
 The local changes to `src/lib.rs` add `analyze_with_progress`, progress counters

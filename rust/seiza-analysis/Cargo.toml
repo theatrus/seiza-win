@@ -1,6 +1,6 @@
 [package]
 name = "seiza-analysis"
-version = "0.27.0"
+version = "0.28.0"
 edition = "2024"
 rust-version = "1.92"
 license = "Apache-2.0"
@@ -10,7 +10,7 @@ publish = false
 seiza-fits.workspace = true
 seiza-image-io.workspace = true
 seiza-stacking.workspace = true
-seiza-stars = "0.7.6"
+seiza-stars = "0.7.7"
 seiza-stats = "0.1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
