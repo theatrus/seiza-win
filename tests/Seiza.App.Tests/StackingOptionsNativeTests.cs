@@ -222,13 +222,13 @@ public sealed class StackingOptionsNativeTests
         public void Report(ImageStackReintegrationProgress value) => reports.Add(value);
     }
 
-    internal static void WriteStarField(string path, int frame, bool bayer, int side = 256, double noiseRange = 40)
+    internal static void WriteStarField(string path, int frame, bool bayer, int side = 256, double noiseRange = 40, string? captureTime = null)
     {
         const int headerBytes = 2880;
         int dataBytes = side * side * sizeof(float);
         byte[] fits = new byte[headerBytes + ((dataBytes + 2879) / 2880) * 2880];
         Array.Fill(fits, (byte)' ', 0, headerBytes);
-        string[] cards =
+        List<string> cards =
         [
             "SIMPLE  =                    T",
             "BITPIX  =                  -32",
@@ -238,9 +238,10 @@ public sealed class StackingOptionsNativeTests
             "EXPTIME =                   60",
             "IMAGETYP= 'Light Frame'",
             bayer ? "BAYERPAT= 'RGGB'" : "COMMENT monochrome synthetic field",
-            "END",
         ];
-        for (int index = 0; index < cards.Length; index++)
+        if (captureTime is not null) cards.Add($"DATE-OBS= '{captureTime}'");
+        cards.Add("END");
+        for (int index = 0; index < cards.Count; index++)
         {
             Encoding.ASCII.GetBytes(cards[index].PadRight(80)).CopyTo(fits, index * 80);
         }

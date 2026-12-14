@@ -548,6 +548,8 @@ internal sealed record ImageStackRequest(
     ImageStackCalibration Calibration)
 {
     public LibraryPreparedPlan? LibraryPlan { get; init; }
+    /// <summary>Explicit mosaic anchor. Other lights retain their capture-time order.</summary>
+    public string? MosaicReferencePath { get; init; }
     /// <summary>
     /// Optional geometry-only image shared by channel stacks. It is never
     /// included implicitly or used to select calibration/normalization.
@@ -616,6 +618,12 @@ internal static class ImageStackValidation
         if (request.Options.CanvasMode == StackCanvasMode.Expanded && request.AlignmentReferencePath is not null)
         {
             throw new ArgumentException("Expanded mosaics cannot use a shared fixed alignment image.", nameof(request));
+        }
+        if (request.MosaicReferencePath is string anchor &&
+            (request.Options.CanvasMode != StackCanvasMode.Expanded ||
+             !request.Inputs.Any(path => LiveStackPath.Equals(path, anchor))))
+        {
+            throw new ArgumentException("Choose a mosaic reference from this stack's light frames.", nameof(request));
         }
         if (request.Inputs.Count < 2)
         {

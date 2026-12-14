@@ -24,6 +24,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private readonly Func<int?> _gpuMemorySetting;
     private readonly string _sharedAlignmentHint;
     private readonly Dictionary<string, string> _referencePaths = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _mosaicReferencePaths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string[]> _rankedReferencePaths = new(StringComparer.Ordinal);
     private readonly TaskCompletionSource<ImageStackBatchResult?> _completion = new(
         TaskCreationOptions.RunContinuationsAsynchronously);
@@ -414,6 +415,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private void BuildReferenceControls()
     {
         ReferencePanel.Children.Clear();
+        bool expanded = SelectedTag(CanvasModePicker) == "Expanded";
+        var references = expanded ? _mosaicReferencePaths : _referencePaths;
         foreach (ImageStackGroup group in _groups)
         {
             var row = new Grid { ColumnSpacing = 12 };
@@ -428,6 +431,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             StackFrameChoice[] choices = group.Inputs
                 .Select(path => new StackFrameChoice(path, ImageStackFrameLabel.DisplayName(path, _browserRoot)))
                 .ToArray();
+            if (expanded)
+                choices = [new StackFrameChoice(string.Empty, "Newest exposure (default)"), .. choices];
             var picker = new ComboBox
             {
                 ItemsSource = choices,
@@ -436,14 +441,14 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 Tag = group.Id,
             };
             Grid.SetColumn(picker, 1);
-            string preferred = _referencePaths.GetValueOrDefault(group.Id)
-                ?? (group.Inputs.Count > 0 ? group.Inputs[0] : string.Empty);
+            string preferred = references.GetValueOrDefault(group.Id) ?? choices.FirstOrDefault()?.Path ?? string.Empty;
             picker.SelectedItem = choices.FirstOrDefault(choice =>
                 string.Equals(choice.Path, preferred, StringComparison.OrdinalIgnoreCase))
                 ?? choices.FirstOrDefault();
             if (picker.SelectedItem is StackFrameChoice selected)
             {
-                _referencePaths[group.Id] = selected.Path;
+                if (selected.Path.Length == 0) references.Remove(group.Id);
+                else references[group.Id] = selected.Path;
             }
             picker.SelectionChanged += ReferencePicker_SelectionChanged;
             row.Children.Add(picker);
@@ -455,7 +460,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     {
         if (sender is ComboBox { Tag: string groupId, SelectedItem: StackFrameChoice frame })
         {
-            _referencePaths[groupId] = frame.Path;
+            var references = SelectedTag(CanvasModePicker) == "Expanded" ? _mosaicReferencePaths : _referencePaths;
+            if (frame.Path.Length == 0) references.Remove(groupId);
+            else references[groupId] = frame.Path;
         }
     }
 
@@ -479,6 +486,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             try { MinimumOverlapBox.Value = expanded ? 0.05 : 0.60; }
             finally { _initializing = false; }
         }
+        if (!_routing) BuildReferenceControls();
         UpdateOptionsAndValidation();
     }
 
@@ -513,7 +521,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         MosaicOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         CanvasLimitBox.Visibility = AutoCanvasLimitToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         CanvasModeHelpText.Text = expanded
-            ? "Combine overlapping fields into a larger image."
+            ? "Combine overlapping fields. Use the newest exposure as the default reference."
             : "Align exposures to a reference frame.";
         SharedAlignmentToggle.IsEnabled = StackingCoreCapabilities.Current.SupportsReferenceImage &&
             (!expanded || SharedAlignmentToggle.IsOn);
@@ -547,6 +555,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             ? Visibility.Visible
             : Visibility.Collapsed;
         bool automaticCalibration = SelectedTag(CalibrationSourcePicker) == "Automatic";
+        LearnDefectsToggle.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        MosaicDefectsToggle.IsEnabled = CanLearnMosaicDefects(automaticCalibration);
         _graded.SummaryView.Visibility = automaticCalibration ? Visibility.Visible : Visibility.Collapsed;
         int masters = new[] { _calibration.BiasPath, _calibration.DarkPath, _calibration.FlatPath }.Count(p => p is not null);
         MasterCountText.Visibility = automaticCalibration ? Visibility.Collapsed : Visibility.Visible;
@@ -640,6 +650,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 : _calibration.ValidationMessage(selected));
     }
 
+    private bool CanLearnMosaicDefects(bool automaticCalibration) =>
+        !automaticCalibration && _calibration.DarkPath is null && _inputKind != StackInputKind.Panels;
+
     private ImageStackOptions CreateOptions() => new()
     {
         UseGpu = _useGpuSetting(),
@@ -678,7 +691,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             ? StackCfaIntegration.BayerDrizzle
             : StackCfaIntegration.Demosaic,
         SuppressHotPixels = SuppressHotPixelsToggle.IsOn,
-        LearnDefects = LearnDefectsToggle.IsOn,
+        LearnDefects = SelectedTag(CanvasModePicker) == "Expanded"
+            ? MosaicDefectsToggle.IsOn && CanLearnMosaicDefects(SelectedTag(CalibrationSourcePicker) == "Automatic")
+            : LearnDefectsToggle.IsOn,
         CosmeticLowSigma = CosmeticLowSigmaBox.Value,
         CosmeticHighSigma = CosmeticHighSigmaBox.Value,
         Rejection = SelectedTag(RejectionPicker) == "None"
@@ -970,7 +985,10 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             var jobs = new List<ImageStackJob>(_groups.Count);
             foreach (ImageStackGroup group in _groups)
             {
-                string reference = _referencePaths.GetValueOrDefault(group.Id) ?? group.Inputs[0];
+                bool expanded = options.CanvasMode == StackCanvasMode.Expanded;
+                var references = expanded && !AutomaticReferenceToggle.IsOn ? _mosaicReferencePaths : _referencePaths;
+                string? chosenReference = references.GetValueOrDefault(group.Id);
+                string reference = chosenReference ?? group.Inputs[0];
                 string[] orderedInputs = new[] { reference }
                     .Concat(group.Inputs.Where(path =>
                         !string.Equals(path, reference, StringComparison.OrdinalIgnoreCase)))
@@ -986,6 +1004,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                         prepared.ByGroup[group.Id])
                     {
                         LibraryPlan = libraryPlan,
+                        MosaicReferencePath = expanded && chosenReference is not null
+                            ? orderedInputs.FirstOrDefault(path => LiveStackPath.Equals(path, chosenReference))
+                            : null,
                         AlignmentReferencePath = alignmentReference,
                         ChannelReferenceCandidates = alignmentReference is not null && AutomaticReferenceToggle.IsOn &&
                             StackingCoreCapabilities.Current.SupportsReferenceImageCandidates

@@ -115,9 +115,9 @@ solver. They illustrate grouping/selection, not independently captured exposures
 
 Import prestacked **Master Light** panels together in a separate stack. If the
 same folder contains raw lights or calibration files, Seiza sets the integrations
-aside to avoid counting the same exposures twice. When all panels have sky
-coordinates, Seiza suggests a central panel as the reference. You can choose
-another reference, especially if you add panels in several batches.
+aside to avoid counting the same exposures twice. In fixed-reference mode,
+Seiza suggests a central panel when all panels have sky coordinates. You can
+choose another reference in Processing. Prestacked panels skip sensor defect learning.
 
 Open **Stack** and choose **Stacking mode** at the top:
 
@@ -125,10 +125,12 @@ Open **Stack** and choose **Stacking mode** at the top:
   default minimum overlap.
 - **Expanded mosaic / dithered edges** plans a canvas for connected overlapping
   panels or preserves a dithered stack's outer edges. Panels can connect through
-  other panels and differ in rotation. The selected/automatically ranked first
-  light anchors the geometry and photometric scale; it is integrated once, like
-  every other light. The default minimum overlap becomes 5%. Custom overlap
-  values are retained when switching modes.
+  other panels and differ in rotation. The newest light anchors the geometry
+  and photometric scale by default. Choose a different reference or enable
+  reference scoring in Processing to override it. Remaining lights follow
+  capture-time order, with undated images last. Each light is integrated once.
+  The default minimum overlap becomes 5%. Custom overlap values are retained
+  when switching modes.
 
 Existing **Similarity**, **Affine**, **Quadratic**, weighting, calibration and
 transient-removal controls remain available. Expanded canvases support **None**,
