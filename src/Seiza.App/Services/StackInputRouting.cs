@@ -59,9 +59,9 @@ internal static class StackInputRouting
 
     // The first panel anchors the projection. Starting near the field center limits
     // scale changes at the far edges. Keep import order without a complete sky solution.
-    private static void SelectAnchor(List<string> panels, CancellationToken token)
+    internal static bool SelectAnchor(List<string> panels, CancellationToken token)
     {
-        if (panels.Count < 3) return;
+        if (panels.Count < 3) return false;
         var directions = new List<(string Path, double X, double Y, double Z)>();
         foreach (string path in panels)
         {
@@ -71,7 +71,7 @@ internal static class StackInputRouting
                 header.Text("CTYPE2")?.StartsWith("DEC--", StringComparison.Ordinal) != true ||
                 !header.Headers.TryGetValue("CRVAL1", out var ra) || ra.ValueKind != JsonValueKind.Number ||
                 !header.Headers.TryGetValue("CRVAL2", out var dec) || dec.ValueKind != JsonValueKind.Number)
-                return;
+                return false;
 
             var (sinRa, cosRa) = Math.SinCos(double.DegreesToRadians(ra.GetDouble()));
             var (sinDec, cosDec) = Math.SinCos(double.DegreesToRadians(dec.GetDouble()));
@@ -81,7 +81,7 @@ internal static class StackInputRouting
         // A spherical mean handles fields crossing zero hours of right ascension.
         double x = directions.Sum(d => d.X), y = directions.Sum(d => d.Y), z = directions.Sum(d => d.Z);
         double length = Math.Sqrt(x * x + y * y + z * z);
-        if (length < 1e-10) return;
+        if (length < 1e-10) return false;
         var distances = directions.Select(d => Math.Acos(Math.Clamp(
             (d.X * x + d.Y * y + d.Z * z) / length, -1, 1))).ToArray();
         // Keep the scan order for nearly equidistant central panels and their neighbors.
@@ -93,5 +93,6 @@ internal static class StackInputRouting
             panels.RemoveAt(anchor);
             panels.Insert(0, first);
         }
+        return true;
     }
 }

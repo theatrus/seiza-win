@@ -10,6 +10,65 @@ namespace Seiza.App.Tests;
 
 public sealed class MosaicStackingTests
 {
+    private sealed class OrionFactAttribute : FactAttribute
+    {
+        public OrionFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("SEIZA_TEST_ORION_PANELS") is null)
+                Skip = "Set SEIZA_TEST_ORION_PANELS to the twelve Orion Ha master lights.";
+        }
+    }
+
+    [OrionFact]
+    public async Task OrionKeepsAllPanelsAndTheFlameBoundarySmooth()
+    {
+        string source = Environment.GetEnvironmentVariable("SEIZA_TEST_ORION_PANELS")!;
+        string[] panels = Directory.GetFiles(source, "*.xisf").OrderDescending(StringComparer.Ordinal).ToArray();
+        Assert.Equal(12, panels.Length);
+        var routed = await StackInputRouting.RouteAsync(panels);
+        Assert.Equal(StackInputKind.Panels, routed.Kind);
+        string output = Path.Combine(Path.GetTempPath(), $"orion-{Guid.NewGuid():N}.fits");
+        try
+        {
+            var options = new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, MaximumCanvasMegasamples = 900 };
+            var request = new ImageStackRequest(routed.Lights, output, options, new ImageStackCalibration())
+            {
+                PrestackedPanels = true,
+            };
+            var batch = await ImageStackService.StackBatchAsync(
+                [new(new("all", null, routed.Lights), request)], new Progress<ImageStackProgress>());
+            var result = Assert.Single(batch.Results);
+            Assert.Equal(12, result.AcceptedFrames);
+            Assert.Contains("M42-2-2", result.CanvasNote);
+            var strip = ImageSourceService.ReadWindow(output, 6497, 6864, 129, 992);
+            // Check geometry before using coordinates on this reference.
+            Assert.Equal((17956, 15987), (strip.ImageWidth, strip.ImageHeight));
+            Assert.InRange(FlameStep(strip), 0, 0.000025);
+        }
+        finally { File.Delete(output); }
+    }
+
+    // Scan 65 columns around the vertical seam. Compare two eight-pixel
+    // medians after removing the local slope measured at the outer edges.
+    private static double FlameStep(ImageSourceWindow strip)
+    {
+        static double Median(IEnumerable<double> samples)
+        {
+            double[] values = samples.Order().ToArray();
+            int middle = values.Length / 2;
+            return (values[middle - 1] + values[middle]) / 2;
+        }
+
+        var rows = strip.Values.Chunk(strip.Width).Select(row =>
+        {
+            double left = Median(row.Take(24).Select(v => (double)v));
+            double right = Median(row.Skip(105).Select(v => (double)v));
+            return row.Select((v, x) => v - x * (right - left) / 105).ToArray();
+        }).ToArray();
+        return Enumerable.Range(32, 65).Max(x => Math.Abs(Median(rows.Select(row =>
+            Median(row[(x + 2)..(x + 10)]) - Median(row[(x - 9)..(x - 1)])))));
+    }
+
     [Fact]
     public void SnrAbiIncludesTheAppendedBinningField()
     {
@@ -153,6 +212,77 @@ public sealed class MosaicStackingTests
             Assert.Contains($"Using {Path.GetFileName(second)} as the mosaic reference", result.CanvasNote);
             Assert.Contains("Expanded mosaic canvas", result.CanvasNote);
             Assert.True(File.Exists(result.OutputPath));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public void LensGridRetainsMissingCellsAndSupportsOlderCores()
+    {
+        using var older = JsonDocument.Parse("{}");
+        Assert.Null(MosaicResidualCell.ReadGrid(older.RootElement));
+        using var shortGrid = JsonDocument.Parse("""{"sensorRegions":[null]}""");
+        Assert.Null(MosaicResidualCell.ReadGrid(shortGrid.RootElement));
+        using var lens = JsonDocument.Parse("""
+            {"sensorRegions":[null,null,null,null,null,{"panels":3,"pairs":65,"rmsPixels":0.45},null,null,null]}
+            """);
+        var grid = MosaicResidualCell.ReadGrid(lens.RootElement);
+        Assert.NotNull(grid);
+        Assert.Null(grid[4]);
+        Assert.Equal(new MosaicResidualCell(0.45, 3, 65), grid[5]);
+    }
+
+    [Fact]
+    public void MatchingRequiresAnExpandedNormalizedReplay()
+    {
+        var options = new ImageStackOptions();
+        Assert.DoesNotContain("matchMosaicBackgrounds", options.ToJson());
+        options.MatchMosaicBackgrounds = true;
+        Assert.NotNull(options.ValidationMessage);
+        options.CanvasMode = StackCanvasMode.Expanded;
+        using var json = JsonDocument.Parse(options.ToJson());
+        Assert.True(json.RootElement.GetProperty("matchMosaicBackgrounds").GetBoolean());
+        options.RemoveTransients = false;
+        Assert.NotNull(options.ValidationMessage);
+        options.RemoveTransients = true;
+        options.Normalization = StackNormalizationMode.None;
+        Assert.NotNull(options.ValidationMessage);
+        options.Normalization = StackNormalizationMode.LocalBackground;
+        Assert.Null(options.ValidationMessage);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FinalMosaicConsumesTheHandleEvenOnReplayFailure(bool retain)
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string[] paths = [Path.Combine(directory, "a.fits"), Path.Combine(directory, "b.fits")];
+            StackingOptionsNativeTests.WriteStarField(paths[0], 0, bayer: false);
+            StackingOptionsNativeTests.WriteStarField(paths[1], 20, bayer: false);
+            var options = new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, MatchMosaicBackgrounds = true };
+            await using var session = await ImageStackSession.OpenExpandedAsync(paths, options, new ImageStackCalibration());
+            if (retain) await session.RetainMosaicFramesAsync(directory, CancellationToken.None);
+            foreach (string path in paths) await session.PushFrameAsync(path);
+            using var canceled = new CancellationTokenSource();
+            canceled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => session.FinishMosaicAsync(0, 0, null, directory, canceled.Token));
+            Assert.Equal(2, (await session.GetCountsAsync()).AcceptedFrames);
+            if (!retain)
+            {
+                await Assert.ThrowsAsync<SeizaCoreException>(() =>
+                    session.FinishMosaicAsync(0, 0, null, Path.Combine(directory, "missing"), CancellationToken.None));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => session.FinishAsync());
+                return;
+            }
+            await using var snapshot = await session.FinishMosaicAsync(0, 0, null, directory, CancellationToken.None);
+            Assert.Equal(2, snapshot.AcceptedFrames);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.FinishAsync());
+            Assert.Empty(Directory.EnumerateDirectories(directory));
+            await Assert.ThrowsAsync<SeizaCoreException>(() => snapshot.WriteFitsAsync(paths[0], paths));
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

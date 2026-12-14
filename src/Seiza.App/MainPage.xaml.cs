@@ -262,6 +262,8 @@ public sealed partial class MainPage : Page, IDisposable
                         Text = $"{Path.GetFileName(item.OutputPath)}: {item.CanvasNote}",
                         TextWrapping = TextWrapping.Wrap,
                     });
+                    if (item.SensorRegions is { Count: 9 } cells)
+                        content.Children.Add(SensorResidualGrid(cells));
                 }
                 string[] transientNotes = result.Results
                     .Where(item => item.TransientRemovalNote is not null)
@@ -311,6 +313,53 @@ public sealed partial class MainPage : Page, IDisposable
                 UpdateVisualState();
             }
         }
+    }
+
+    private static Expander SensorResidualGrid(IReadOnlyList<MosaicResidualCell?> cells)
+    {
+        var grid = new Grid { RowSpacing = 6, ColumnSpacing = 6 };
+        for (int i = 0; i < 3; i++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+        for (int i = 0; i < cells.Count; i++)
+        {
+            var cell = cells[i];
+            var label = new TextBlock
+            {
+                Text = cell is null ? "No data"
+                    : $"{cell.RmsPixels:F2} px\n{cell.Pairs} pairs\n{cell.Panels} panel{(cell.Panels == 1 ? "" : "s")}",
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var box = new Border
+            {
+                Child = label,
+                Padding = new Thickness(4, 8, 4, 8),
+                CornerRadius = new CornerRadius(4),
+            };
+            box.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[cell is { RmsPixels: >= 1 }
+                ? "SystemFillColorCautionBackgroundBrush" : "CardBackgroundFillColorDefaultBrush"];
+            Grid.SetColumn(box, i % 3);
+            Grid.SetRow(box, i / 3);
+            grid.Children.Add(box);
+        }
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(grid);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Sensor rows run from top to bottom in storage order. Each cell shows the highest RMS and its pair count among qualifying panels. A panel needs 12 matched pairs in that cell. No data means none qualified.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        return new Expander
+        {
+            Header = "Lens fit by sensor region",
+            Content = panel,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
     }
 
     private static string DescribeStackSnrInline(StackSnrAnalysis analysis) =>

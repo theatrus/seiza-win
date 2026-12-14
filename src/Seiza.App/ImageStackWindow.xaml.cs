@@ -432,7 +432,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 .Select(path => new StackFrameChoice(path, ImageStackFrameLabel.DisplayName(path, _browserRoot)))
                 .ToArray();
             if (expanded)
-                choices = [new StackFrameChoice(string.Empty, "Newest exposure (default)"), .. choices];
+                choices = [new StackFrameChoice(string.Empty, _inputKind == StackInputKind.Panels
+                    ? "Central panel when solved (default)" : "Newest exposure (default)"), .. choices];
             var picker = new ComboBox
             {
                 ItemsSource = choices,
@@ -518,10 +519,16 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private void UpdateOptionsAndValidation()
     {
         bool expanded = SelectedTag(CanvasModePicker) == "Expanded";
+        MosaicBackgroundToggle.IsEnabled = CanMatchMosaicBackgrounds();
+        MosaicBackgroundHelp.Text = MosaicBackgroundToggle.IsEnabled
+            ? "Fits differences between overlapping panels during final integration. Use flat-calibrated lights with similar gains. Vignetting can bias faint emission. Temporary files use the output drive."
+            : "Choose Global or Local background normalization and enable Remove transients after stacking to match overlaps.";
         MosaicOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         CanvasLimitBox.Visibility = AutoCanvasLimitToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         CanvasModeHelpText.Text = expanded
-            ? "Combine overlapping fields. Use the newest exposure as the default reference."
+            ? _inputKind == StackInputKind.Panels
+                ? "Use a central panel for three or more sky-solved panels. Otherwise use the newest exposure."
+                : "Combine overlapping fields. Use the newest exposure as the default reference."
             : "Align exposures to a reference frame.";
         SharedAlignmentToggle.IsEnabled = StackingCoreCapabilities.Current.SupportsReferenceImage &&
             (!expanded || SharedAlignmentToggle.IsOn);
@@ -650,6 +657,10 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 : _calibration.ValidationMessage(selected));
     }
 
+    private bool CanMatchMosaicBackgrounds() =>
+        SelectedTag(CanvasModePicker) == "Expanded" && RemoveTransientsToggle.IsOn &&
+        SelectedTag(NormalizationPicker) is "Global" or "LocalBackground";
+
     private bool CanLearnMosaicDefects(bool automaticCalibration) =>
         !automaticCalibration && _calibration.DarkPath is null && _inputKind != StackInputKind.Panels;
 
@@ -707,6 +718,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         MaximumDriftFraction = DriftFractionBox.Value,
         MinimumOverlap = MinimumOverlapBox.Value,
         RemoveTransients = RemoveTransientsToggle.IsOn,
+        MatchMosaicBackgrounds = MosaicBackgroundToggle.IsOn && CanMatchMosaicBackgrounds(),
     };
 
     private static string? SelectedTag(ComboBox picker) =>
@@ -1004,6 +1016,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                         prepared.ByGroup[group.Id])
                     {
                         LibraryPlan = libraryPlan,
+                        PrestackedPanels = _inputKind == StackInputKind.Panels,
                         MosaicReferencePath = expanded && chosenReference is not null
                             ? orderedInputs.FirstOrDefault(path => LiveStackPath.Equals(path, chosenReference))
                             : null,

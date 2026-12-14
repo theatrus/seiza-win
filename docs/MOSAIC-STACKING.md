@@ -54,6 +54,85 @@ bound processing; there is no 512-light selection cap.
 Windows 0.8.8 controls shown with a synthetic 513-light selection. This
 checks selection admission and layout; it is not an integration benchmark.
 
+## Match panel backgrounds in overlaps
+
+For flat-calibrated lights with similar gains, try **Match panel backgrounds
+in overlaps** under **Registration and memory limits**. Choose **Global**
+or **Local background** normalization and leave **Remove transients after
+stacking** on. The option starts off. Fixed canvases and live stacks keep
+their existing behavior.
+
+During final integration Core estimates differences between overlapping
+panels. Strong vignetting or inconsistent gains can bias those differences.
+Compare matching on and off with the same inputs and anchor, especially
+across faint, extended emission. Registration errors and gaps in coverage
+need separate checks.
+
+Seiza keeps registered frames in temporary storage beside the output and
+releases the live canvas before the final integration. Allow roughly four
+bytes per registered pixel per channel per accepted frame, plus working
+space and the final FITS. For 111 monochrome 26 MP exposures that is about
+11 GiB for frame data alone. Seiza removes the temporary cache when the
+stack closes. If the requested final integration fails, the error is
+reported and the job does not write an unmatched substitute.
+
+### Auriga comparison
+
+![Boundary steps for four Auriga panels with matching off and on](images/mosaic-stacking/auriga-boundaries.png)
+
+The Windows batch path used 12 monochrome lights, Global normalization,
+the same anchor and frame order, and no calibration masters or learned
+defects. For each horizontal and vertical run of four 32-pixel square
+medians A, B, C, D, measure the absolute step
+`|(C - B) - ((B - A) + (D - C)) / 2|`. Require positive median coverage
+that is constant on either side and changes between B and C. Pair by
+position, direction and the two coverage counts. Of 1,242 measurements
+with matching off and 1,249 on, 1,239 qualified in both runs. The median
+fell from 1.31 to 1.17 ADU. The 99th percentile increased from 5.84 to
+6.17 ADU. This checks local transitions, not absolute photometry.
+
+## Orion reference regression
+
+The twelve Orion Ha master lights span multiple nights. Newest-first ordering
+picked M42-1-1 at a corner, replacing the central reference selected during
+import. With Global normalization and matching off, the Flame Nebula seam
+nearly doubled relative to the earlier stack. Sorting solved panels by path
+before choosing the center restores M42-2-2 even for reversed imports.
+
+![Orion seam measurements](images/mosaic-stacking/orion-anchor.png)
+
+To replay the local regression, set `SEIZA_TEST_ORION_PANELS` to the folder
+of twelve M42 XISF masters and run `OrionKeepsAllPanelsAndTheFlameBoundarySmooth`
+with the wide-field Core build. The test stacks in reverse import order,
+checks all 12 panels and the reference geometry, then measures the strongest
+step near the Flame over 992 rows. The earlier file measured 0.00001852 in
+linear sample units and the restored default measured 0.00001850. The limit
+of 0.000025 leaves room for numerical variation. This test uses the original
+dataset's coordinates and signal scale.
+
+For the chart, divide by each stack's 10th-to-90th percentile span of
+16-pixel square medians. The field comparison uses the same 5,698 positions
+on the centered canvas with matching off and on. Locate changes in live
+coverage between adjacent 32-pixel squares with constant median counts on
+either side. Estimate brightness from the median of the four 16-pixel
+subtiles in each square and subtract the average slope on either side.
+Matching reduced 3,406 steps and increased 2,292. This check cannot establish
+preservation of faint emission.
+
+## Inspect alignment after a stack
+
+Expand **Lens fit by sensor region** in the completion dialog when Core
+supplies regional statistics. The nine cells follow detector storage order.
+In each cell, a panel start needs 12 or more retained star pairs to qualify.
+The app shows how many panel starts qualify, the highest RMS among them in
+native anchor pixels, and the pair count for that measurement. A highlighted
+cell reached 1 pixel RMS. This is a visual cue and does not reject a frame.
+
+**No data** means no panel qualified in that cell. This often happens near
+the center when only the edges overlap. The grid describes the fitted stars,
+so it cannot establish alignment in unmeasured areas or identify missing
+sky coverage. Older Core builds and reopened contexts omit the grid.
+
 ## Optional sky-panel analysis
 
 1. Open a collection and choose **Stack**. Choose the stacking mode explicitly.
@@ -125,9 +204,12 @@ Open **Stack** and choose **Stacking mode** at the top:
   default minimum overlap.
 - **Expanded mosaic / dithered edges** plans a canvas for connected overlapping
   panels or preserves a dithered stack's outer edges. Panels can connect through
-  other panels and differ in rotation. The newest light anchors the geometry
+  other panels and differ in rotation. For three or more prestacked panels
+  with sky coordinates, Windows sorts full paths and moves a central panel
+  to the front of each filter group. For raw lights, smaller groups or
+  incomplete sky coordinates, the newest light anchors the geometry
   and photometric scale by default. Choose a different reference or enable
-  reference scoring in Processing to override it. Remaining lights follow
+  reference scoring in Processing to override it. With an override, remaining lights follow
   capture-time order, with undated images last. Each light is integrated once.
   The default minimum overlap becomes 5%. Custom overlap values are retained
   when switching modes.
