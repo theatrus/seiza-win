@@ -10,6 +10,65 @@ namespace Seiza.App.Tests;
 
 public sealed class MosaicStackingTests
 {
+    private sealed class OrionFactAttribute : FactAttribute
+    {
+        public OrionFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("SEIZA_TEST_ORION_PANELS") is null)
+                Skip = "Set SEIZA_TEST_ORION_PANELS to the twelve Orion Ha master lights.";
+        }
+    }
+
+    [OrionFact]
+    public async Task OrionKeepsAllPanelsAndTheFlameBoundarySmooth()
+    {
+        string source = Environment.GetEnvironmentVariable("SEIZA_TEST_ORION_PANELS")!;
+        string[] panels = Directory.GetFiles(source, "*.xisf").OrderDescending(StringComparer.Ordinal).ToArray();
+        Assert.Equal(12, panels.Length);
+        var routed = await StackInputRouting.RouteAsync(panels);
+        Assert.Equal(StackInputKind.Panels, routed.Kind);
+        string output = Path.Combine(Path.GetTempPath(), $"orion-{Guid.NewGuid():N}.fits");
+        try
+        {
+            var options = new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, MaximumCanvasMegasamples = 900 };
+            var request = new ImageStackRequest(routed.Lights, output, options, new ImageStackCalibration())
+            {
+                PrestackedPanels = true,
+            };
+            var batch = await ImageStackService.StackBatchAsync(
+                [new(new("all", null, routed.Lights), request)], new Progress<ImageStackProgress>());
+            var result = Assert.Single(batch.Results);
+            Assert.Equal(12, result.AcceptedFrames);
+            Assert.Contains("M42-2-2", result.CanvasNote);
+            var strip = ImageSourceService.ReadWindow(output, 6497, 6864, 129, 992);
+            // Check geometry before using coordinates on this reference.
+            Assert.Equal((17956, 15987), (strip.ImageWidth, strip.ImageHeight));
+            Assert.InRange(FlameStep(strip), 0, 0.000025);
+        }
+        finally { File.Delete(output); }
+    }
+
+    // Scan 65 columns around the vertical seam. Compare two eight-pixel
+    // medians after removing the local slope measured at the outer edges.
+    private static double FlameStep(ImageSourceWindow strip)
+    {
+        static double Median(IEnumerable<double> samples)
+        {
+            double[] values = samples.Order().ToArray();
+            int middle = values.Length / 2;
+            return (values[middle - 1] + values[middle]) / 2;
+        }
+
+        var rows = strip.Values.Chunk(strip.Width).Select(row =>
+        {
+            double left = Median(row.Take(24).Select(v => (double)v));
+            double right = Median(row.Skip(105).Select(v => (double)v));
+            return row.Select((v, x) => v - x * (right - left) / 105).ToArray();
+        }).ToArray();
+        return Enumerable.Range(32, 65).Max(x => Math.Abs(Median(rows.Select(row =>
+            Median(row[(x + 2)..(x + 10)]) - Median(row[(x - 9)..(x - 1)])))));
+    }
+
     [Fact]
     public void SnrAbiIncludesTheAppendedBinningField()
     {

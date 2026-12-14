@@ -102,10 +102,15 @@ public sealed partial class ImageSourceTests : IDisposable
         string west = Panel(355), east = Panel(4), center = Panel(0);
         var routing = await StackInputRouting.RouteAsync([west, east, center]);
         Assert.Equal(new[] { center, west, east }, routing.Lights);
+        var ordered = ImageStackService.OrderMosaicPanels(routing.Lights, CancellationToken.None);
+        Assert.Equal(center, ordered[0]);
+        Assert.Equal(ordered, ImageStackService.OrderMosaicPanels([east, center, west], CancellationToken.None));
 
         string unsolved = Xisf(false, "<FITSKeyword name=\"IMAGETYP\" value=\"'Master Light'\"/>");
         string[] mixed = [west, east, center, unsolved];
         Assert.Equal(mixed, (await StackInputRouting.RouteAsync(mixed)).Lights);
+        Assert.Equal(ImageStackService.OrderMosaicInputs(mixed, CancellationToken.None),
+            ImageStackService.OrderMosaicPanels(mixed, CancellationToken.None));
     }
 
     [Fact]

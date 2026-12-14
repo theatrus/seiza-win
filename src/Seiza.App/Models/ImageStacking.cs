@@ -556,6 +556,8 @@ internal sealed record ImageStackRequest(
     ImageStackCalibration Calibration)
 {
     public LibraryPreparedPlan? LibraryPlan { get; init; }
+    /// <summary>Preintegrated panels can use a central projection after sorting.</summary>
+    public bool PrestackedPanels { get; init; }
     /// <summary>Explicit mosaic anchor. Other lights retain their capture-time order.</summary>
     public string? MosaicReferencePath { get; init; }
     /// <summary>

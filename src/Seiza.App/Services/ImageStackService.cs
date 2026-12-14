@@ -13,6 +13,19 @@ internal static partial class ImageStackService
     [LibraryImport("seiza_cabi", EntryPoint = "seiza_read_capture_time_json", StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint CaptureTime(string path, out nint error);
 
+    // Sorting can undo the central panel selected on import. Choose again on
+    // the final filter group, with deterministic tie breaking across imports.
+    internal static string[] OrderMosaicPanels(IReadOnlyList<string> inputs, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        // A master can carry one exposure's time from an unrelated night.
+        // Use a stable path order for solved panels before picking the center.
+        var panels = inputs.Select(Path.GetFullPath).Order(StringComparer.Ordinal).ToList();
+        return StackInputRouting.SelectAnchor(panels, token)
+            ? panels.ToArray()
+            : OrderMosaicInputs(inputs, token);
+    }
+
     internal static string[] OrderMosaicInputs(IReadOnlyList<string> inputs, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -125,9 +138,12 @@ internal static partial class ImageStackService
         if (request.Options.CanvasMode == StackCanvasMode.Expanded)
         {
             progress?.Invoke(new ImageStackProgress(ImageStackProgressPhase.Preparing,
-                "Ordering mosaic lights by capture time...", 0, request.Inputs.Count, 0, 0));
+                request.PrestackedPanels ? "Ordering mosaic panels..." : "Ordering mosaic lights by capture time...", 0, request.Inputs.Count, 0, 0));
             // The detector samples by index. Plan and push this same sequence.
-            string[] paths = await Task.Run(() => OrderMosaicInputs(request.Inputs, cancellationToken),
+            string[] paths = await Task.Run(() =>
+                request.PrestackedPanels && request.MosaicReferencePath is null
+                    ? OrderMosaicPanels(request.Inputs, cancellationToken)
+                    : OrderMosaicInputs(request.Inputs, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
             ImageStackOptions options = request.Options.Copy();
             options.LearnDefects = options.LearnDefects && paths.Length >= 3 &&
@@ -357,7 +373,7 @@ internal static partial class ImageStackService
                     session.CanvasNote is string note
                         ? $"{note} " +
                           (mosaicScratch is null ? string.Empty : "Final integration ran with overlap matching enabled. ") +
-                          (request.MosaicReferencePath is null
+                          (request.MosaicReferencePath is null && !request.PrestackedPanels
                               ? $"Newest first, starting with {Path.GetFileName(orderedInputs[0])}. "
                               : $"Using {Path.GetFileName(orderedInputs[0])} as the mosaic reference. ") +
                           (preparedOptions.LearnedDefects is JsonElement map

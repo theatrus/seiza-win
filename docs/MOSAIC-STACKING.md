@@ -91,6 +91,34 @@ with matching off and 1,249 on, 1,239 qualified in both runs. The median
 fell from 1.31 to 1.17 ADU. The 99th percentile increased from 5.84 to
 6.17 ADU. This checks local transitions, not absolute photometry.
 
+## Orion reference regression
+
+The twelve Orion Ha master lights span multiple nights. Newest-first ordering
+picked M42-1-1 at a corner, replacing the central reference selected during
+import. With Global normalization and matching off, the Flame Nebula seam
+nearly doubled relative to the earlier stack. Sorting solved panels by path
+before choosing the center restores M42-2-2 even for reversed imports.
+
+![Orion seam measurements](images/mosaic-stacking/orion-anchor.png)
+
+To replay the local regression, set `SEIZA_TEST_ORION_PANELS` to the folder
+of twelve M42 XISF masters and run `OrionKeepsAllPanelsAndTheFlameBoundarySmooth`
+with the wide-field Core build. The test stacks in reverse import order,
+checks all 12 panels and the reference geometry, then measures the strongest
+step near the Flame over 992 rows. The earlier file measured 0.00001852 in
+linear sample units and the restored default measured 0.00001850. The limit
+of 0.000025 leaves room for numerical variation. This test uses the original
+dataset's coordinates and signal scale.
+
+For the chart, divide by each stack's 10th-to-90th percentile span of
+16-pixel square medians. The field comparison uses the same 5,698 positions
+on the centered canvas with matching off and on. Locate changes in live
+coverage between adjacent 32-pixel squares with constant median counts on
+either side. Estimate brightness from the median of the four 16-pixel
+subtiles in each square and subtract the average slope on either side.
+Matching reduced 3,406 steps and increased 2,292. This check cannot establish
+preservation of faint emission.
+
 ## Inspect alignment after a stack
 
 Expand **Lens fit by sensor region** in the completion dialog when Core
@@ -176,9 +204,12 @@ Open **Stack** and choose **Stacking mode** at the top:
   default minimum overlap.
 - **Expanded mosaic / dithered edges** plans a canvas for connected overlapping
   panels or preserves a dithered stack's outer edges. Panels can connect through
-  other panels and differ in rotation. The newest light anchors the geometry
+  other panels and differ in rotation. For three or more prestacked panels
+  with sky coordinates, Windows sorts full paths and moves a central panel
+  to the front of each filter group. For raw lights, smaller groups or
+  incomplete sky coordinates, the newest light anchors the geometry
   and photometric scale by default. Choose a different reference or enable
-  reference scoring in Processing to override it. Remaining lights follow
+  reference scoring in Processing to override it. With an override, remaining lights follow
   capture-time order, with undated images last. Each light is integrated once.
   The default minimum overlap becomes 5%. Custom overlap values are retained
   when switching modes.
