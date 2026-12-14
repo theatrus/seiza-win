@@ -10,9 +10,6 @@ internal static partial class ImageStackService
     [LibraryImport("seiza_cabi", EntryPoint = "seiza_stack_mosaic_order_json", StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint MosaicOrder(string paths, out nint error);
 
-    [LibraryImport("seiza_cabi", EntryPoint = "seiza_read_capture_time_json", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial nint CaptureTime(string path, out nint error);
-
     // Sorting can undo the central panel selected on import. Choose again on
     // the final filter group, with deterministic tie breaking across imports.
     internal static string[] OrderMosaicPanels(IReadOnlyList<string> inputs, CancellationToken token)
@@ -31,25 +28,7 @@ internal static partial class ImageStackService
         token.ThrowIfCancellationRequested();
         string[] paths = inputs.Select(Path.GetFullPath).ToArray();
         string json = JsonSerializer.Serialize(paths, SeizaJsonSerializerContext.Default.StringArray);
-        nint result;
-        nint error;
-        try
-        {
-            result = MosaicOrder(json, out error);
-        }
-        catch (EntryPointNotFoundException)
-        {
-            // The published core exposes only the single-file header reader.
-            return paths.OrderByDescending(path =>
-            {
-                token.ThrowIfCancellationRequested();
-                nint value = CaptureTime(path, out nint failure);
-                if (value == 0) throw NativeString.TakeError(failure, $"Could not read capture time for {path}.");
-                if (failure != 0) NativeMethods.FreeString(failure);
-                using var doc = JsonDocument.Parse(NativeString.TakeOwned(value, string.Empty));
-                return doc.RootElement.GetProperty("captureTime").GetString();
-            }, StringComparer.Ordinal).ThenBy(path => path, StringComparer.Ordinal).ToArray();
-        }
+        nint result = MosaicOrder(json, out nint error);
         if (result == 0) throw NativeString.TakeError(error, "Could not order mosaic lights.");
         if (error != 0) NativeMethods.FreeString(error);
         using var order = JsonDocument.Parse(NativeString.TakeOwned(result, string.Empty));
