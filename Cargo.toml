@@ -8,10 +8,10 @@ members = [
 
 # Published Seiza dependencies are pinned together for the Windows app.
 [workspace.dependencies]
-seiza = "=0.72.0"
-seiza-cabi = "=0.72.0"
-seiza-compose = "=0.16.0"
-seiza-stacking = "=0.80.0"
+seiza = "=0.72.1"
+seiza-cabi = "=0.72.1"
+seiza-compose = "=0.17.0"
+seiza-stacking = "=0.81.0"
 seiza-fits = "=0.15.0"
 seiza-xisf = "=0.16.0"
 seiza-image-io = "=0.20.0"
