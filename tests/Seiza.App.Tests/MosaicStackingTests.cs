@@ -107,13 +107,14 @@ public sealed class MosaicStackingTests
         string directory = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            string[] inputs = ["z.fits", "b.fits", "a.fits"];
+            string[] inputs = ["z.fits", "b.fits", "a.fits", "c.fits"];
+            string?[] dates = ["2026-12-12T01:00:00", "2026-12-13T01:00:00", "2026-12-13T01:00:00", null];
             for (int i = 0; i < inputs.Length; i++)
             {
                 inputs[i] = Path.Combine(directory, inputs[i]);
-                StackingOptionsNativeTests.WriteStarField(inputs[i], i * 8, bayer: false);
+                StackingOptionsNativeTests.WriteStarField(inputs[i], i * 8, bayer: false, captureTime: dates[i]);
             }
-            string[] expected = [inputs[2], inputs[1], inputs[0]];
+            string[] expected = [inputs[2], inputs[1], inputs[0], inputs[3]];
             Assert.Equal(expected, ImageStackService.OrderMosaicInputs(inputs, CancellationToken.None));
             Assert.Equal(expected, ImageStackService.OrderMosaicInputs(expected, CancellationToken.None));
             var request = new ImageStackRequest(inputs, Path.Combine(directory, "result.fits"),
@@ -122,7 +123,7 @@ public sealed class MosaicStackingTests
             var batch = await ImageStackService.StackBatchAsync([new(new("all", null, inputs), request)], null);
             var result = Assert.Single(batch.Results);
             Assert.Contains("starting with a.fits", result.CanvasNote);
-            Assert.Contains("sensor defects from 3 lights", result.CanvasNote);
+            Assert.Contains("sensor defects from 4 lights", result.CanvasNote);
             Assert.Null(request.Options.LearnedDefects);
             Assert.Equal("z.fits", Path.GetFileName(request.Inputs[0]));
         }
@@ -142,13 +143,14 @@ public sealed class MosaicStackingTests
             string[] inputs = [first, second];
             var request = new ImageStackRequest(inputs, Path.Combine(directory, "out.fits"),
                 new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, LearnDefects = true },
-                new ImageStackCalibration());
+                new ImageStackCalibration()) { MosaicReferencePath = second };
             ImageStackBatchResult batch = await ImageStackService.StackBatchAsync([new(new("all", null, inputs), request)], progress: null);
             ImageStackResult result = Assert.Single(batch.Results);
             Assert.Equal(2, result.AcceptedFrames);
             Assert.Equal(0, result.RejectedFrames);
             Assert.Equal(2, result.Dispositions.Count);
             Assert.Contains("Defect learning off", result.CanvasNote);
+            Assert.Contains($"Using {Path.GetFileName(second)} as the mosaic reference", result.CanvasNote);
             Assert.Contains("Expanded mosaic canvas", result.CanvasNote);
             Assert.True(File.Exists(result.OutputPath));
         }
