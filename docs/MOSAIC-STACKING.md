@@ -121,7 +121,32 @@ preservation of faint emission.
 
 ## Inspect alignment after a stack
 
-Expand **Lens fit by sensor region** in the completion dialog when Core
+The expanded mosaic completion dialog shows how many accepted inputs
+contributed to each pixel in the final integration. A master counts once,
+regardless of the number of exposures in it. The legend gives percentages
+of the entire canvas, including blank margins. The thumbnail shows the
+most common depth category in each tile. Narrow features may disappear
+at this scale. All percentages and depths use full-resolution counts.
+
+Overlap is the percentage of **covered** pixels with at least two inputs.
+Mean and peak depth also exclude blank pixels. For color data the app
+uses the lowest channel count at each pixel. These are counts, independent
+of blending weights. Registration RMS summarizes accepted non-anchor
+inputs with matched stars and identifies the largest reported RMS.
+
+Open **Details** below the summary to see the file with the highest RMS,
+the estimated seam step, canvas dimensions and processing notes.
+
+The estimated seam step measures changes in the final linear image at
+boundaries between two positive depths. On sampled rows and columns,
+four consecutive five-pixel medians use the slope correction described
+in the Auriga comparison. Each side needs ten pixels of uniform depth.
+Color samples use the channel mean. The result is the median absolute
+step in image units across at least 16 qualifying positions. Sky structure,
+noise and rejection boundaries can affect it. It does not isolate the
+background solver's fit error or detect seams at constant depth.
+
+Expand **Lens fit by sensor region** under **Details** when Core
 supplies regional statistics. The nine cells follow detector storage order.
 In each cell, a panel start needs 12 or more retained star pairs to qualify.
 The app shows how many panel starts qualify, the highest RMS among them in

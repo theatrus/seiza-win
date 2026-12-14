@@ -10,6 +10,41 @@ namespace Seiza.App.Tests;
 
 public sealed class MosaicStackingTests
 {
+    [Fact]
+    public void CoverageUsesCoveredPixelsAndMinimumRgbDepth()
+    {
+        var stats = MosaicCoverage.Analyze(3, 2, 3,
+            [0, 1, 1, 1, 1, 1, 3, 2, 2, 3, 4, 3, 4, 4, 4, 12, 12, 12], new float[18]);
+        Assert.Equal(new byte[] { 0, 1, 2, 3, 4, 4 }, stats.Map);
+        Assert.Equal(5.0 / 6, stats.Fill);
+        Assert.Equal(0.8, stats.Overlap);
+        Assert.Equal(22.0 / 5, stats.MeanDepth);
+        Assert.Equal(12u, stats.Peak);
+        Assert.Null(stats.MedianSeamStep);
+    }
+
+    [Fact]
+    public void SeamStepRemovesLinearGradientAndMapReductionPreservesExactCounts()
+    {
+        const int width = 800, height = 200;
+        var counts = new uint[width * height];
+        var image = new float[counts.Length];
+        for (int i = 0; i < counts.Length; i++)
+        {
+            int x = i % width;
+            counts[i] = x < 400 ? 1u : 2u;
+            image[i] = x + (x < 400 ? 0 : 7);
+        }
+        var stats = MosaicCoverage.Analyze(width, height, 1, counts, image);
+        Assert.Equal(7d, stats.MedianSeamStep);
+        Assert.Equal(400, stats.Width);
+        Assert.Equal(100, stats.Height);
+        Assert.Equal(width * height, stats.Covered);
+        Assert.Equal(0.5, stats.Overlap);
+        Assert.Equal(1, stats.Map[199]);
+        Assert.Equal(2, stats.Map[200]);
+    }
+
     private sealed class OrionFactAttribute : FactAttribute
     {
         public OrionFactAttribute()
@@ -40,6 +75,14 @@ public sealed class MosaicStackingTests
             var result = Assert.Single(batch.Results);
             Assert.Equal(12, result.AcceptedFrames);
             Assert.Contains("M42-2-2", result.CanvasNote);
+            Assert.Empty(result.SnrAnalysis.Points);
+            var coverage = Assert.IsType<MosaicCoverage>(result.Coverage);
+            Assert.InRange(coverage.Overlap, 0.001, 0.499);
+            Assert.InRange(coverage.MeanDepth, 1.001, 1.999);
+            Assert.NotNull(coverage.MedianSeamStep);
+            Assert.True(coverage.Bins[1] > coverage.Covered / 2);
+            Console.WriteLine($"Orion coverage {coverage.Fill:P2}, overlap {coverage.Overlap:P2}, " +
+                $"depth {coverage.MeanDepth:F3}, peak {coverage.Peak}, seam {coverage.MedianSeamStep:G4}");
             var strip = ImageSourceService.ReadWindow(output, 6497, 6864, 129, 992);
             // Check geometry before using coordinates on this reference.
             Assert.Equal((17956, 15987), (strip.ImageWidth, strip.ImageHeight));
@@ -211,6 +254,12 @@ public sealed class MosaicStackingTests
             Assert.Contains("Defect learning off", result.CanvasNote);
             Assert.Contains($"Using {Path.GetFileName(second)} as the mosaic reference", result.CanvasNote);
             Assert.Contains("Expanded mosaic canvas", result.CanvasNote);
+            Assert.Empty(result.SnrAnalysis.Points);
+            Assert.Null(result.SnrWarning);
+            var coverage = Assert.IsType<MosaicCoverage>(result.Coverage);
+            Assert.Equal(2u, coverage.Peak);
+            Assert.InRange(coverage.MeanDepth, 1.001, 1.999);
+            Assert.True(result.Dispositions[1].Diagnostics?.RmsPixels >= 0);
             Assert.True(File.Exists(result.OutputPath));
         }
         finally { Directory.Delete(directory, recursive: true); }
@@ -351,6 +400,16 @@ public sealed class MosaicStackingTests
             RenderedImageData preview = await session.RenderPreviewAsync(LiveStackRunConfiguration.DefaultPreviewProcessingJson, 128);
             Assert.True(preview.Width <= 128 && preview.Height <= 128);
             Assert.NotEmpty(preview.Bgra);
+
+            string second = Path.Combine(directory, "second.fits");
+            StackingOptionsNativeTests.WriteStarField(second, 2, bayer: false);
+            string[] inputs = [path, second];
+            var request = new ImageStackRequest(inputs, Path.Combine(directory, "fixed.fits"),
+                new ImageStackOptions(), new ImageStackCalibration());
+            var batch = await ImageStackService.StackBatchAsync([new(new("all", null, inputs), request)], null);
+            var result = Assert.Single(batch.Results);
+            Assert.Null(result.Coverage);
+            Assert.Equal(2, result.SnrAnalysis.Points.Count);
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

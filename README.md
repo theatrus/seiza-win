@@ -736,8 +736,9 @@ discards the result; source identities are checked around the whole review.
   The existing live-acquisition calibration path is unchanged.
 - Stacking runs off the UI thread with per-frame progress, accepted/rejected
   counts, cancellation between frames, and automatic opening of the result.
-  Measurements at progressively deeper checkpoints show SNR and achieved
-  noise reduction without copying the accumulator.
+  Fixed-frame stacks show SNR and noise reduction at progressively deeper
+  checkpoints. Expanded mosaics show a [coverage map, overlap, depth and
+  alignment statistics](docs/MOSAIC-STACKING.md#inspect-alignment-after-a-stack).
 - **Remove transients after stacking**, on by default, reads every accepted
   frame in three passes and rejects satellite and aircraft trails that rejection
   kept in the first frames. If the stack cannot be read again, Seiza saves

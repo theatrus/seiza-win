@@ -215,7 +215,8 @@ internal static partial class ImageStackService
 
         var dispositions = new List<ImageStackDisposition>(request.Inputs.Count - 1);
         var snrSamples = new List<ImageStackSnrSample>();
-        var snrDepths = new HashSet<int>(
+        bool expanded = preparedOptions.CanvasMode == StackCanvasMode.Expanded;
+        var snrDepths = expanded ? null : new HashSet<int>(
             ImageStackSession.GetSnrMeasurementDepths(request.Inputs.Count));
         var attemptedSnrDepths = new HashSet<int>();
         string? snrWarning = null;
@@ -333,6 +334,8 @@ internal static partial class ImageStackService
             await using (finished)
             {
                 ImageStackSnapshot output = cleaned ?? finished!;
+                MosaicCoverage? coverage = expanded
+                    ? await output.AnalyzeCoverageAsync(cancellationToken).ConfigureAwait(false) : null;
                 await output.WriteFitsAsync(request.OutputPath, protectedBatchSourcePaths, cancellationToken)
                     .ConfigureAwait(false);
 
@@ -359,7 +362,8 @@ internal static partial class ImageStackService
                               ? $"Learned {map.GetProperty("pixels").GetArrayLength():N0} sensor defects from {map.GetProperty("frames").GetInt32()} lights."
                               : "Defect learning off.")
                         : null,
-                    session.SensorRegions);
+                    session.SensorRegions,
+                    coverage);
             }
         }
         finally
@@ -431,13 +435,13 @@ internal static partial class ImageStackService
     private static async Task<string?> TryMeasureSnrAsync(
         ImageStackSession session,
         int acceptedFrames,
-        IReadOnlySet<int> scheduledDepths,
+        IReadOnlySet<int>? scheduledDepths,
         ISet<int> attemptedDepths,
         List<ImageStackSnrSample> samples,
         bool includeCurrentDepth,
         CancellationToken cancellationToken)
     {
-        if (!StackSnrMeasurementPolicy.TryBegin(
+        if (scheduledDepths is null || !StackSnrMeasurementPolicy.TryBegin(
                 acceptedFrames,
                 scheduledDepths,
                 attemptedDepths,

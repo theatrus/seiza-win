@@ -330,6 +330,15 @@ internal static partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "seiza_live_stacker_free")]
     internal static partial void FreeLiveStacker(nint stacker);
 
+    [LibraryImport(LibraryName, EntryPoint = "seiza_stack_snapshot_height")]
+    internal static partial nuint GetStackSnapshotHeight(nint snapshot);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_stack_snapshot_channels")]
+    internal static partial nuint GetStackSnapshotChannels(nint snapshot);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_stack_snapshot_coverage")]
+    internal static partial nint GetStackSnapshotCoverage(nint snapshot);
+
     [LibraryImport(LibraryName, EntryPoint = "seiza_stack_snapshot_accepted_frames")]
     internal static partial uint GetStackSnapshotAcceptedFrames(nint snapshot);
 

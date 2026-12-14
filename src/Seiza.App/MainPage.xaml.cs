@@ -207,6 +207,7 @@ public sealed partial class MainPage : Page, IDisposable
             if (result.Results.Count > 1 ||
                 result.RejectedFrames > 0 ||
                 result.Results.Any(item =>
+                    item.CanvasNote is not null ||
                     item.SnrAnalysis.Points.Count > 1 ||
                     item.SnrWarning is not null ||
                     item.TransientRemovalNote is not null ||
@@ -257,13 +258,7 @@ public sealed partial class MainPage : Page, IDisposable
                 }
                 foreach (ImageStackResult item in result.Results.Where(item => item.CanvasNote is not null))
                 {
-                    content.Children.Add(new TextBlock
-                    {
-                        Text = $"{Path.GetFileName(item.OutputPath)}: {item.CanvasNote}",
-                        TextWrapping = TextWrapping.Wrap,
-                    });
-                    if (item.SensorRegions is { Count: 9 } cells)
-                        content.Children.Add(SensorResidualGrid(cells));
+                    content.Children.Add(MosaicSummary(item, result.Results.Count > 1));
                 }
                 string[] transientNotes = result.Results
                     .Where(item => item.TransientRemovalNote is not null)
@@ -295,7 +290,9 @@ public sealed partial class MainPage : Page, IDisposable
                 {
                     XamlRoot = XamlRoot,
                     Title = result.Results.Count == 1 ? "Stack complete" : "Stacks complete",
-                    Content = content,
+                    Content = result.Results.Any(item => item.CanvasNote is not null)
+                        ? new ScrollViewer { Content = content, MaxHeight = Math.Max(180, XamlRoot.Size.Height - 210) }
+                        : content,
                     CloseButtonText = "Done",
                     DefaultButton = ContentDialogButton.Close,
                 };
