@@ -14,12 +14,18 @@ concurrency:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    # Our self-hosted Windows runners (Windows 11 VMs), except for pull
+    # requests from forks, which stay on GitHub's.
+    runs-on: ${{ !github.event.pull_request.head.repo.fork && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]') || 'windows-latest' }}
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: true
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Self-hosted: keep target/ from earlier jobs as the Rust build cache
+          # (the runner's cleanup removes everything else).
+          clean: ${{ runner.environment == 'github-hosted' }}
 
       - uses: actions/setup-dotnet@v6
         with:
