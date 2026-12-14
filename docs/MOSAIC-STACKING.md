@@ -91,6 +91,20 @@ with matching off and 1,249 on, 1,239 qualified in both runs. The median
 fell from 1.31 to 1.17 ADU. The 99th percentile increased from 5.84 to
 6.17 ADU. This checks local transitions, not absolute photometry.
 
+## Inspect alignment after a stack
+
+Expand **Lens fit by sensor region** in the completion dialog when Core
+supplies regional statistics. The nine cells follow detector storage order.
+In each cell, a panel start needs 12 or more retained star pairs to qualify.
+The app shows how many panel starts qualify, the highest RMS among them in
+native anchor pixels, and the pair count for that measurement. A highlighted
+cell reached 1 pixel RMS. This is a visual cue and does not reject a frame.
+
+**No data** means no panel qualified in that cell. This often happens near
+the center when only the edges overlap. The grid describes the fitted stars,
+so it cannot establish alignment in unmeasured areas or identify missing
+sky coverage. Older Core builds and reopened contexts omit the grid.
+
 ## Optional sky-panel analysis
 
 1. Open a collection and choose **Stack**. Choose the stacking mode explicitly.

@@ -34,6 +34,7 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
     public string? SelectedReferencePath { get; }
     public StackAlignmentReferenceSelection? ReferenceSelection { get; }
     public string? CanvasNote { get; private init; }
+    public IReadOnlyList<MosaicResidualCell?>? SensorRegions { get; private init; }
 
     internal static int AutomaticCanvasLimit(ulong availableBytes)
     {
@@ -116,7 +117,11 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
                 string summary = $"Expanded mosaic canvas: {state.Width:N0} × {state.Height:N0}, {state.Channels} channel(s)." + lensNote;
                 if (notes.Length > 0) summary += " " + string.Join(" ", notes);
                 cancellationToken.ThrowIfCancellationRequested();
-                return new ImageStackSession(handle, fullPaths[0]) { CanvasNote = summary };
+                return new ImageStackSession(handle, fullPaths[0])
+                {
+                    CanvasNote = summary,
+                    SensorRegions = MosaicResidualCell.ReadGrid(lens.RootElement),
+                };
             }
             catch { handle.Dispose(); throw; }
         }, cancellationToken);

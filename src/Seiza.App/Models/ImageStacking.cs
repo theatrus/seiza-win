@@ -755,6 +755,36 @@ internal static class ImageStackTransientRemoval
             : $"Transients were not removed; the stack was saved without that step. {reason.Trim()}";
 }
 
+internal sealed record MosaicResidualCell(double RmsPixels, int Panels, int Pairs)
+{
+    // An older Core or a resumed canvas has no grid. A null cell only
+    // means this part of the sensor lacks enough matched pairs.
+    internal static MosaicResidualCell?[]? ReadGrid(JsonElement lens)
+    {
+        if (lens.ValueKind != JsonValueKind.Object ||
+            !lens.TryGetProperty("sensorRegions", out JsonElement cells) ||
+            cells.ValueKind != JsonValueKind.Array || cells.GetArrayLength() != 9)
+            return null;
+
+        var grid = new MosaicResidualCell?[9];
+        for (int i = 0; i < grid.Length; i++)
+        {
+            JsonElement cell = cells[i];
+            if (cell.ValueKind == JsonValueKind.Null) continue;
+            if (cell.ValueKind != JsonValueKind.Object ||
+                !cell.TryGetProperty("rmsPixels", out var rms) || rms.ValueKind != JsonValueKind.Number ||
+                !rms.TryGetDouble(out double value) || !double.IsFinite(value) || value < 0 ||
+                !cell.TryGetProperty("panels", out var panels) || panels.ValueKind != JsonValueKind.Number ||
+                !panels.TryGetInt32(out int n) || n <= 0 ||
+                !cell.TryGetProperty("pairs", out var pairs) || pairs.ValueKind != JsonValueKind.Number ||
+                !pairs.TryGetInt32(out int count) || count <= 0)
+                return null;
+            grid[i] = new(value, n, count);
+        }
+        return grid;
+    }
+}
+
 /// <summary>
 /// One written stack. <c>TransientRemovalNote</c> says why the optional
 /// transient-removal step did not run, or is null when it ran or was off.
@@ -768,7 +798,8 @@ internal sealed record ImageStackResult(
     string? SnrWarning,
     string? TransientRemovalNote = null,
     StackAlignmentReferenceSelection? ReferenceSelection = null,
-    string? CanvasNote = null);
+    string? CanvasNote = null,
+    IReadOnlyList<MosaicResidualCell?>? SensorRegions = null);
 
 internal sealed record ImageStackBatchResult(IReadOnlyList<ImageStackResult> Results)
 {

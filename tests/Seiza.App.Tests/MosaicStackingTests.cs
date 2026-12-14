@@ -158,6 +158,22 @@ public sealed class MosaicStackingTests
     }
 
     [Fact]
+    public void LensGridRetainsMissingCellsAndSupportsOlderCores()
+    {
+        using var older = JsonDocument.Parse("{}");
+        Assert.Null(MosaicResidualCell.ReadGrid(older.RootElement));
+        using var shortGrid = JsonDocument.Parse("""{"sensorRegions":[null]}""");
+        Assert.Null(MosaicResidualCell.ReadGrid(shortGrid.RootElement));
+        using var lens = JsonDocument.Parse("""
+            {"sensorRegions":[null,null,null,null,null,{"panels":3,"pairs":65,"rmsPixels":0.45},null,null,null]}
+            """);
+        var grid = MosaicResidualCell.ReadGrid(lens.RootElement);
+        Assert.NotNull(grid);
+        Assert.Null(grid[4]);
+        Assert.Equal(new MosaicResidualCell(0.45, 3, 65), grid[5]);
+    }
+
+    [Fact]
     public void MatchingRequiresAnExpandedNormalizedReplay()
     {
         var options = new ImageStackOptions();

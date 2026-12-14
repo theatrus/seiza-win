@@ -363,7 +363,8 @@ internal static partial class ImageStackService
                           (preparedOptions.LearnedDefects is JsonElement map
                               ? $"Learned {map.GetProperty("pixels").GetArrayLength():N0} sensor defects from {map.GetProperty("frames").GetInt32()} lights."
                               : "Defect learning off.")
-                        : null);
+                        : null,
+                    session.SensorRegions);
             }
         }
         finally
