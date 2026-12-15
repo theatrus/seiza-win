@@ -541,6 +541,7 @@ public sealed partial class MainPage : Page, IDisposable
             _currentMetadata!.Headers.TryGetValue("SEIZAPCC", out var marker) && marker.ToString() == "GAIA",
             currentProcessing.Ai, ProcessingRegion.Center(_sourceWidth, _sourceHeight));
         _stretchWindow = window;
+        window.InitializeFileModelTools(path);
         window.PreviewRequested = request => PreviewStretchAsync(path, request);
         window.PickSymmetryPointRequested = BeginSymmetryPointPicker;
         window.PickPreviewRegionRequested = BeginProcessingRegionPicker;

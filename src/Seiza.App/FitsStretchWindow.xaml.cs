@@ -975,6 +975,7 @@ public sealed partial class FitsStretchWindow : Window
         PreviewOutlineChanged = null;
         SaveLinearAiRequested = null;
         _modelCancellation?.Cancel();
+        CloseFileModelTools();
         _completion.TrySetResult(false);
     }
 
