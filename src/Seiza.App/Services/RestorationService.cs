@@ -23,6 +23,52 @@ internal sealed record RestorationBackend(string Name, string Label)
     public override string ToString() => Label;
 }
 
+internal sealed class AiFileModelResult : IDisposable
+{
+    private readonly string _directory = Directory.CreateTempSubdirectory("seiza-model-").FullName;
+
+    internal AiFileModelResult(AiFileToolSettings settings) => Layers = settings.Layers;
+
+    internal IReadOnlyList<AiFileLayer> Layers { get; }
+    internal IReadOnlyList<string> Notes { get; set; } = [];
+    internal string PathFor(AiFileLayer layer) => Path.Combine(_directory, AiFileToolSettings.FileName(layer));
+    internal string Request(AiFileToolSettings settings, CatalogStatus? catalog = null) => settings.Request(_directory, catalog);
+
+    internal string SaveLayers(string parent, string name, CancellationToken token)
+    {
+        string staging = Path.Combine(parent, $".seiza-layers-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(staging);
+        try
+        {
+            foreach (AiFileLayer layer in Layers)
+            {
+                token.ThrowIfCancellationRequested();
+                File.Copy(PathFor(layer), Path.Combine(staging, AiFileToolSettings.FileName(layer)));
+            }
+            string target = Path.Combine(parent, name);
+            for (int suffix = 2; Directory.Exists(target) || File.Exists(target); suffix++)
+                target = Path.Combine(parent, $"{name} {suffix}");
+            token.ThrowIfCancellationRequested();
+            Directory.Move(staging, target);
+            return target;
+        }
+        finally { RestorationService.DeleteStagingDirectory(staging); }
+    }
+
+    internal void SaveSharpened(string source, string destination, CancellationToken token)
+    {
+        void ProtectSource()
+        {
+            if (StackSourceIdentity.RefersToSameFile(source, destination))
+                throw new IOException("Choose a separate destination to preserve the source image.");
+        }
+        ProtectSource();
+        AtomicOutputFile.Write(destination, staged => File.Copy(PathFor(AiFileLayer.Sharpened), staged), ProtectSource, token);
+    }
+
+    public void Dispose() => RestorationService.DeleteStagingDirectory(_directory);
+}
+
 internal static class RestorationService
 {
     internal static readonly string DataDirectory = Path.Combine(
@@ -37,6 +83,8 @@ internal static class RestorationService
         string? recommended = manifest.TryGetProperty("latest", out JsonElement latest) &&
             latest.TryGetProperty("denoise", out JsonElement denoise) ? denoise.GetString() : null;
         PublishedNoiseModel[] models = manifest.GetProperty("models").EnumerateArray()
+            .Where(model => !model.GetProperty("name").GetString()!.StartsWith("sharpen-", StringComparison.Ordinal)
+                && !model.GetProperty("name").GetString()!.StartsWith("starless-", StringComparison.Ordinal))
             .Select(model => new PublishedNoiseModel(
                 model.GetProperty("name").GetString()!,
                 model.GetProperty("files").EnumerateArray()
@@ -46,14 +94,17 @@ internal static class RestorationService
         return new NoiseModelCatalog(recommended, models);
     }, token);
 
-    internal static Task<IReadOnlyList<InstalledNoiseModel>> ListAsync() => InStoreAsync<IReadOnlyList<InstalledNoiseModel>>(() =>
+    private static InstalledNoiseModel[] ListModels(string task)
     {
         using JsonDocument document = ReadModelResponse(NativeMethods.ListModels(ModelDirectory, out nint error), error);
         return document.RootElement.EnumerateArray()
-            .Where(model => model.GetProperty("task").GetString() == "denoise")
+            .Where(model => model.GetProperty("task").GetString() == task)
             .Select(ReadModel)
             .ToArray();
-    });
+    }
+
+    internal static Task<IReadOnlyList<InstalledNoiseModel>> ListAsync() =>
+        InStoreAsync<IReadOnlyList<InstalledNoiseModel>>(() => ListModels("denoise"));
 
     internal static Task<InstalledNoiseModel> DownloadAsync(string? name, IProgress<RestorationProgress> progress,
         CancellationToken token) => InStoreAsync(() => InstallStaged(staging => DownloadModel(name, staging, progress), token));
@@ -108,7 +159,8 @@ internal static class RestorationService
         }
     }
 
-    private static InstalledNoiseModel InstallStaged(Func<string, JsonDocument> install, CancellationToken token)
+    private static InstalledNoiseModel InstallStaged(Func<string, JsonDocument> install, CancellationToken token,
+        string task = "denoise")
     {
         string staging = Path.Combine(DataDirectory, $".model-{Guid.NewGuid():N}");
         try
@@ -116,8 +168,9 @@ internal static class RestorationService
             token.ThrowIfCancellationRequested();
             using JsonDocument installed = install(staging);
             token.ThrowIfCancellationRequested();
-            if (installed.RootElement.GetProperty("task").GetString() != "denoise")
-                throw new InvalidOperationException("Choose a Seiza noise model bundle.");
+            if (installed.RootElement.GetProperty("task").GetString() != task)
+                throw new InvalidOperationException(task == "denoise" ? "Choose a Seiza noise model bundle."
+                    : $"The installed model does not support {task}.");
             InstalledNoiseModel model = ReadModel(installed.RootElement);
             string name = Path.GetFileName(model.Path);
             string target = Path.Combine(ModelDirectory, name);
@@ -266,6 +319,79 @@ internal static class RestorationService
     internal static Task<SafeRestorationHandle> RunProcessingAsync(string input, InstalledNoiseModel model,
         RestorationOptions options, ProcessingRegion? region, IProgress<RestorationProgress> progress, CancellationToken token) =>
         InStoreAsync(() => Run(input, model, options, region is not null, progress, token, region));
+
+    internal static async Task<AiFileModelResult> ProcessFileAsync(string input, AiFileToolSettings settings,
+        IProgress<RestorationProgress> progress, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!RestorationRuntime.CanLoad) await RestorationRuntime.InstallAsync(progress, token).ConfigureAwait(false);
+        return await InStoreAsync(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            var source = new FileInfo(input);
+            long length = source.Length;
+            DateTime modified = source.LastWriteTimeUtc;
+            var identity = WindowsFileIdentity.TryGet(input);
+            InstalledNoiseModel model = ListModels(settings.TaskName).FirstOrDefault(item => item.Name == settings.ModelName)
+                ?? InstallStaged(staging => DownloadModel(settings.ModelName, staging, progress), token, settings.TaskName);
+            var result = new AiFileModelResult(settings);
+            try
+            {
+                result.Notes = RunFileModel(input, settings, model, result, progress, token);
+                token.ThrowIfCancellationRequested();
+                source.Refresh();
+                if (!source.Exists || source.Length != length || source.LastWriteTimeUtc != modified ||
+                    WindowsFileIdentity.TryGet(input) != identity)
+                    throw new IOException("The source changed during processing. Run the tool again with a stable image.");
+                return result;
+            }
+            catch { result.Dispose(); throw; }
+        }).ConfigureAwait(false);
+    }
+
+    private static unsafe string[] RunFileModel(string input, AiFileToolSettings settings, InstalledNoiseModel model,
+        AiFileModelResult output, IProgress<RestorationProgress> progress, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        bool starless = settings.Tool == AiFileTool.Starless;
+        string? catalogDirectory = starless ? CatalogSettingsStore.LoadCatalogDirectory() : null;
+        CatalogStatus? catalog = catalogDirectory is null ? null : SeizaCore.GetCatalogStatus(catalogDirectory);
+        string request = output.Request(settings, catalog);
+        var open = new JsonObject { ["library"] = RestorationRuntime.GetLibraryPath() };
+        if (settings.Backend is { } backend) open["backend"] = backend;
+        string options = open.ToJsonString();
+        progress.Report(new($"Opening {model.Name}…"));
+        nint opened = starless ? NativeMethods.OpenStarlessModel(model.Path, options, out nint error)
+            : NativeMethods.OpenSharpenModel(model.Path, options, out error);
+        if (opened == 0) throw NativeString.TakeError(error, "Could not open the model.");
+        if (error != 0) NativeMethods.FreeString(error);
+        using var nativeModel = new SafeFileModelHandle(opened, starless);
+        token.ThrowIfCancellationRequested();
+        nint signal = NativeMethods.CreateCancelSignal();
+        if (signal == 0) throw new SeizaCoreException("Could not create the cancellation signal.");
+        using var cancellation = new SafeCancelSignalHandle(signal);
+        using var registration = token.UnsafeRegister(static value => ((SafeCancelSignalHandle)value!).Cancel(), cancellation);
+        var context = GCHandle.Alloc(new CallbackState(progress));
+        try
+        {
+            progress.Report(new(starless ? "Measuring and removing stars…" : "Measuring and sharpening stars…"));
+            nint report = starless
+                ? NativeMethods.RunStarlessFile(nativeModel, input, request, &OnInferenceProgress,
+                    cancellation, GCHandle.ToIntPtr(context), out error)
+                : NativeMethods.RunSharpenFile(nativeModel, input, output.PathFor(AiFileLayer.Sharpened), request,
+                    &OnInferenceProgress, cancellation, GCHandle.ToIntPtr(context), out error);
+            if (token.IsCancellationRequested)
+            {
+                if (report != 0) NativeMethods.FreeString(report);
+                if (error != 0) NativeMethods.FreeString(error);
+                token.ThrowIfCancellationRequested();
+            }
+            using JsonDocument document = ReadModelResponse(report, error);
+            return document.RootElement.TryGetProperty("notes", out JsonElement notes)
+                ? notes.EnumerateArray().Select(note => note.GetString()!).ToArray() : [];
+        }
+        finally { context.Free(); }
+    }
 
     internal static Task WriteProcessingAsync(SafeRestorationHandle result, RestorationBands bands, string output,
         string? previewSource, CancellationToken token) => Task.Run(() =>

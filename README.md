@@ -8,9 +8,9 @@ a finished image into a camera tour with depth, motion, and titles. Seiza pairs
 a WinUI 3 interface and GPU-backed viewport with the shared
 [Seiza](https://github.com/theatrus/seiza) Rust imaging core.
 
-[Download Seiza Desktop for Windows 0.10.6 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.10.6/seiza-0.10.6-windows-x86_64.msi)
-· [0.10.6 release notes](docs/releases/v0.10.6.md)
-· [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.10.6/SHA256SUMS.txt)
+[Download Seiza Desktop for Windows 0.11.0 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.11.0/seiza-0.11.0-windows-x86_64.msi)
+· [0.11.0 release notes](docs/releases/v0.11.0.md)
+· [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.0/SHA256SUMS.txt)
 · [Previous versions](https://github.com/theatrus/seiza-win/releases)
 
 [Seiza Desktop website](https://seiza.fyi/#downloads) · [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
@@ -145,8 +145,18 @@ or add a custom image-mask plane with an explicit name and distance.
 
 See the [Windows parallax guide](docs/PARALLAX-VIDEO.md) for layer requirements,
 camera and tour controls, encoder availability and export limits. Windows
-0.10.6 uses Seiza/C ABI 0.72.3, stacking 0.82.0, Parallax
+0.11.0 uses Seiza/C ABI 0.72.3, stacking 0.82.0, Parallax
 0.43.0 and image-io 0.20.0 from published crates.
+
+## New in 0.11.0
+
+Open a linear FITS or XISF image and choose **Processing → AI Sharpen and Star Removal**.
+**Star Removal** splits the full image into four aligned linear FITS layers:
+starless, stars, diffraction spikes, and galaxies. Preview each layer and save the
+set to one folder. Adjust how much halo and galaxy signal stays in the starless
+layer. **Sharpen** measures the star profiles in the full image and can export a
+sharpened linear FITS. The models download on first use and run locally.
+See the [0.11.0 release notes](docs/releases/v0.11.0.md).
 
 ## New in 0.10.6
 
@@ -934,8 +944,8 @@ remaining macOS and Windows integration work.
 
 ## Install
 
-Download the [Seiza Desktop for Windows (0.10.6 x64 MSI)](https://github.com/theatrus/seiza-win/releases/download/v0.10.6/seiza-0.10.6-windows-x86_64.msi).
-Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.10.6/SHA256SUMS.txt)
+Download the [Seiza Desktop for Windows (0.11.0 x64 MSI)](https://github.com/theatrus/seiza-win/releases/download/v0.11.0/seiza-0.11.0-windows-x86_64.msi).
+Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.0/SHA256SUMS.txt)
 are published beside it. The installer places Seiza in
 `Program Files\Seiza for Windows` for every user, adds a shared **Seiza** shortcut to the Start menu, and registers `.fit`, `.fits`, `.fts`, and `.xisf` with Windows
 Default Apps. It also installs native Explorer thumbnail and Preview Pane
@@ -1011,7 +1021,7 @@ Build the self-contained all-users WiX MSI:
 ```powershell
 dotnet build packaging\windows\Seiza.App.wixproj `
   -c Release `
-  -p:SeizaVersion=0.10.6
+  -p:SeizaVersion=0.11.0
 ```
 
 The installer is written to `dist`. See the

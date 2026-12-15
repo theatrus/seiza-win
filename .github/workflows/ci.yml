@@ -64,20 +64,20 @@ jobs:
       # which is the budget releases depend on. Authenticode is applied by
       # release.yml alone.
       - name: Build all-users MSI
-        run: dotnet build packaging\windows\Seiza.App.wixproj -c Release -p:SeizaVersion=0.10.6
+        run: dotnet build packaging\windows\Seiza.App.wixproj -c Release -p:SeizaVersion=0.11.0
 
       - name: Package the portable Windows build
         if: github.event_name == 'pull_request'
         run: .\scripts\build-portable.ps1 -UseExistingPublish
 
       - name: Test native loading without the VC++ runtime
-        run: .\.github\scripts\test-windows-native-loader.ps1 -Directory .\artifacts\publish\win-x64 -Msi .\dist\seiza-0.10.6-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-native-loader.ps1 -Directory .\artifacts\publish\win-x64 -Msi .\dist\seiza-0.11.0-windows-x86_64.msi
 
       - name: Test inference through the packaged ONNX Runtime
         run: python .github/scripts/test-windows-model-runtime.py --directory artifacts/publish/win-x64
 
       - name: Verify installer Finish launch action
-        run: .\.github\scripts\test-windows-installer-launch.ps1 -Msi .\dist\seiza-0.10.6-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-installer-launch.ps1 -Msi .\dist\seiza-0.11.0-windows-x86_64.msi
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
@@ -99,7 +99,7 @@ jobs:
           compression-level: 0
 
       - name: Smoke-test Windows installer
-        run: .\.github\scripts\test-windows-installer.ps1 -Msi .\dist\seiza-0.10.6-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-installer.ps1 -Msi .\dist\seiza-0.11.0-windows-x86_64.msi
 
       - name: Reject upgrades when the previous uninstall fails
-        run: .\.github\scripts\test-windows-installer-upgrade.ps1 -Msi .\dist\seiza-0.10.6-windows-x86_64.msi
+        run: .\.github\scripts\test-windows-installer-upgrade.ps1 -Msi .\dist\seiza-0.11.0-windows-x86_64.msi

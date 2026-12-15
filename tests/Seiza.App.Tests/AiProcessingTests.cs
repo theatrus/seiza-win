@@ -79,3 +79,43 @@ public sealed class AiProcessingTests
         public void Dispose() => Disposed = true;
     }
 }
+
+public sealed class AiFileToolTests
+{
+    [Fact]
+    public void StarRemovalRequestsFourLayersAndPassesRetentionShares()
+    {
+        var settings = new AiFileToolSettings(AiFileTool.Starless, Halos: 0.25, Galaxies: 1);
+        using var result = new AiFileModelResult(settings);
+        using var request = JsonDocument.Parse(result.Request(settings));
+        var outputs = request.RootElement.GetProperty("outputs");
+        Assert.Equal(4, outputs.EnumerateObject().Count());
+        Assert.Equal("diffraction-spikes.fits", Path.GetFileName(outputs.GetProperty("spikes").GetString()));
+        Assert.Equal("galaxies.fits", Path.GetFileName(outputs.GetProperty("galaxies").GetString()));
+        Assert.Equal(0.25, request.RootElement.GetProperty("kept").GetProperty("halos").GetDouble());
+        Assert.Equal(1, request.RootElement.GetProperty("kept").GetProperty("galaxies").GetDouble());
+    }
+
+    [Fact]
+    public void LayerPublicationKeepsExistingSetsAndDoesNotPublishAPartialSet()
+    {
+        string parent = Directory.CreateTempSubdirectory("seiza-layers-test-").FullName;
+        try
+        {
+            var settings = new AiFileToolSettings(AiFileTool.Starless);
+            using var result = new AiFileModelResult(settings);
+            string existing = Path.Combine(parent, "output");
+            Directory.CreateDirectory(existing);
+            File.WriteAllText(Path.Combine(existing, "prior.fits"), "prior");
+            foreach (var layer in result.Layers.Take(3)) File.WriteAllText(result.PathFor(layer), layer.ToString());
+            Assert.Throws<FileNotFoundException>(() => result.SaveLayers(parent, "output", CancellationToken.None));
+            Assert.Equal(existing, Assert.Single(Directory.GetFileSystemEntries(parent)));
+            File.WriteAllText(result.PathFor(AiFileLayer.Galaxies), "galaxies");
+            string saved = result.SaveLayers(parent, "output", CancellationToken.None);
+            Assert.Equal(Path.Combine(parent, "output 2"), saved);
+            Assert.Equal(4, Directory.GetFiles(saved).Length);
+            Assert.Equal("prior", File.ReadAllText(Path.Combine(existing, "prior.fits")));
+        }
+        finally { Directory.Delete(parent, recursive: true); }
+    }
+}

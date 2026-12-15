@@ -46,6 +46,8 @@
                         </StackPanel>
                     </Border>
 
+                    <StackPanel x:Name="FileModelPanel" />
+
                     <ToggleSwitch
                         x:Name="BackgroundToggle"
                         Header="Correct background gradient"

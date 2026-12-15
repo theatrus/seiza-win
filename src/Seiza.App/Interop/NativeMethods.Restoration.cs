@@ -68,6 +68,46 @@ internal static partial class NativeMethods
 
     [LibraryImport(LibraryName, EntryPoint = "seiza_file_restoration_free")]
     internal static partial void FreeRestoration(nint result);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_starless_model_open", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint OpenStarlessModel(string model, string options, out nint error);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_starless_model_free")]
+    internal static partial void FreeStarlessModel(nint model);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_starless_model_remove_stars_file", StringMarshalling = StringMarshalling.Utf8)]
+    internal static unsafe partial nint RunStarlessFile(SafeFileModelHandle model, string input, string request,
+        delegate* unmanaged[Cdecl]<nuint, nuint, nuint, nuint, nint, void> progress,
+        SafeCancelSignalHandle cancel, nint context, out nint error);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_sharpen_model_open", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint OpenSharpenModel(string model, string options, out nint error);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_sharpen_model_free")]
+    internal static partial void FreeSharpenModel(nint model);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_sharpen_model_sharpen_file", StringMarshalling = StringMarshalling.Utf8)]
+    internal static unsafe partial nint RunSharpenFile(SafeFileModelHandle model, string input, string output, string request,
+        delegate* unmanaged[Cdecl]<nuint, nuint, nuint, nuint, nint, void> progress,
+        SafeCancelSignalHandle cancel, nint context, out nint error);
+}
+
+internal sealed class SafeFileModelHandle : SafeHandleZeroOrMinusOneIsInvalid
+{
+    private readonly bool _isStarless;
+
+    internal SafeFileModelHandle(nint value, bool isStarless) : base(ownsHandle: true)
+    {
+        _isStarless = isStarless;
+        SetHandle(value);
+    }
+
+    protected override bool ReleaseHandle()
+    {
+        if (_isStarless) NativeMethods.FreeStarlessModel(handle);
+        else NativeMethods.FreeSharpenModel(handle);
+        return true;
+    }
 }
 
 internal sealed class SafeNoiseModelHandle : SafeHandleZeroOrMinusOneIsInvalid

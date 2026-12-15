@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Seiza.App.Models;
@@ -27,6 +28,60 @@ internal sealed record AiProcessing
     internal void WriteJson(Utf8JsonWriter writer) => JsonSerializer.Serialize(writer, this, AiProcessingJsonContext.Default.AiProcessing);
     internal static AiProcessing ReadJson(JsonElement value) => value.Deserialize(AiProcessingJsonContext.Default.AiProcessing)
         ?? throw new FormatException("Invalid AI processing settings.");
+}
+
+internal enum AiFileTool { Starless, Sharpen }
+
+internal enum AiFileLayer { Starless, Stars, Spikes, Galaxies, Sharpened }
+
+internal sealed record AiFileToolSettings(AiFileTool Tool, string? Backend = null,
+    double? Halos = null, double? Galaxies = null, double? Stars = null, double? Detail = null)
+{
+    internal string TaskName => Tool == AiFileTool.Starless ? "starless" : "sharpen";
+    internal string ModelName => Tool == AiFileTool.Starless ? "starless-v1-x74" : "sharpen-v1-s102";
+
+    internal AiFileLayer[] Layers => Tool == AiFileTool.Sharpen ? [AiFileLayer.Sharpened]
+        : [AiFileLayer.Starless, AiFileLayer.Stars, AiFileLayer.Spikes, AiFileLayer.Galaxies];
+
+    internal static string FileName(AiFileLayer layer) => layer == AiFileLayer.Spikes
+        ? "diffraction-spikes.fits" : layer.ToString().ToLowerInvariant() + ".fits";
+
+    internal string Request(string outputDirectory, CatalogStatus? catalog = null)
+    {
+        static void Add(JsonObject request, string key, double? value, bool allowZero)
+        {
+            if (value is not { } number) return;
+            if (!double.IsFinite(number) || number is < 0 or > 1 || (!allowZero && number == 0))
+                throw new ArgumentOutOfRangeException(key, "Choose a value in the slider's range.");
+            request[key] = number;
+        }
+
+        var request = new JsonObject();
+        if (Tool == AiFileTool.Sharpen)
+        {
+            Add(request, "stars", Stars, allowZero: false);
+            Add(request, "rest", Detail, allowZero: false);
+        }
+        else
+        {
+            var outputs = new JsonObject();
+            foreach (AiFileLayer layer in Layers)
+                outputs[layer.ToString().ToLowerInvariant()] = Path.Combine(outputDirectory, FileName(layer));
+            var kept = new JsonObject();
+            Add(kept, "halos", Halos, allowZero: true);
+            Add(kept, "galaxies", Galaxies, allowZero: true);
+            request["outputs"] = outputs;
+            request["kept"] = kept;
+            if (catalog is not null)
+            {
+                var sources = new JsonObject();
+                if (catalog.StarCatalog.Path is { } stars) sources["starData"] = stars;
+                if (catalog.Objects.Path is { } objects) sources["objects"] = objects;
+                request["sources"] = sources;
+            }
+        }
+        return request.ToJsonString();
+    }
 }
 
 // A preview is editor state, never an export crop or part of the saved recipe.
