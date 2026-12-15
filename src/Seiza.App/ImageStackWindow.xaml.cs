@@ -519,11 +519,15 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private void UpdateOptionsAndValidation()
     {
         bool expanded = SelectedTag(CanvasModePicker) == "Expanded";
+        MosaicBackgroundPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         MosaicBackgroundToggle.IsEnabled = CanMatchMosaicBackgrounds();
         MosaicGradientToggle.IsEnabled = MosaicBackgroundToggle.IsEnabled && MosaicBackgroundToggle.IsOn;
         MosaicBackgroundHelp.Text = MosaicBackgroundToggle.IsEnabled
-            ? "Fits differences between overlapping panels during final integration. Use flat-calibrated lights with similar gains. Vignetting can bias faint emission. Temporary files use the output drive."
-            : "Choose Global or Local background normalization and enable Remove transients after stacking to match overlaps.";
+            ? "Reduce visible seams between panels. Use flat-calibrated lights with similar gains. Temporary files use the output drive."
+            : "Inactive. In Processing, choose Global or Local background normalization and turn on Remove transients after stacking.";
+        MosaicGradientHelp.Text = MosaicGradientToggle.IsEnabled
+            ? "Correct a consistent brightness slope along an edge. Compare with this off when checking faint nebulosity."
+            : "Inactive. Gradient correction requires panel background matching.";
         MosaicOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         CanvasLimitBox.Visibility = AutoCanvasLimitToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         CanvasModeHelpText.Text = expanded

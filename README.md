@@ -25,6 +25,8 @@ a WinUI 3 interface and GPU-backed viewport with the shared
 2. On **Stack**, keep **Fixed reference** for one field, or choose
    **Expanded mosaic** for overlapping fields. Lights are selected for you;
    calibration files in a mixed collection are matched automatically.
+   In **Expanded mosaic**, both [background corrections](docs/MOSAIC-STACKING.md#match-panel-backgrounds-in-overlaps)
+   start on. You can turn either off below the mode picker.
 3. Choose **Stack…** and select an output. Seiza builds or reuses calibration
    masters, combines the lights, and opens the saved linear FITS result.
 
@@ -144,7 +146,8 @@ Inspect the detected planes, give any named object a distance of your own,
 or add a custom image-mask plane with an explicit name and distance.
 
 See the [Windows parallax guide](docs/PARALLAX-VIDEO.md) for layer requirements,
-camera and tour controls, encoder availability and export limits. Windows
+camera and tour controls, encoder availability and export limits.
+
 The current build uses Seiza/C ABI 0.72.5, stacking 0.84.0, Parallax
 0.43.0 and image-io 0.20.0 from published crates.
 
@@ -175,10 +178,7 @@ See the [0.10.5 release notes](docs/releases/v0.10.5.md).
 
 Run **Analysis report** on an open FITS/XISF collection to save measurements
 and integration-depth charts. Expanded mosaics can match backgrounds across
-overlaps during final integration. With **Match panel backgrounds in overlaps**
-enabled, **Correct broad edge gradients** lets Core test for a consistent
-brightness slope along an edge. It defaults to off. Compare both settings at
-the same stretch when checking faint nebulosity. Solved prestacked panels get a stable
+overlaps during final integration. Solved prestacked panels get a stable
 central reference. See the [0.10.4 release notes](docs/releases/v0.10.4.md).
 
 ## New in 0.10.3
