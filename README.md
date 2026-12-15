@@ -25,6 +25,8 @@ a WinUI 3 interface and GPU-backed viewport with the shared
 2. On **Stack**, keep **Fixed reference** for one field, or choose
    **Expanded mosaic** for overlapping fields. Lights are selected for you;
    calibration files in a mixed collection are matched automatically.
+   In **Expanded mosaic**, both [background corrections](docs/MOSAIC-STACKING.md#match-panel-backgrounds-in-overlaps)
+   start on. You can turn either off below the mode picker.
 3. Choose **Stack…** and select an output. Seiza builds or reuses calibration
    masters, combines the lights, and opens the saved linear FITS result.
 
@@ -144,8 +146,9 @@ Inspect the detected planes, give any named object a distance of your own,
 or add a custom image-mask plane with an explicit name and distance.
 
 See the [Windows parallax guide](docs/PARALLAX-VIDEO.md) for layer requirements,
-camera and tour controls, encoder availability and export limits. Windows
-0.11.0 uses Seiza/C ABI 0.72.3, stacking 0.82.0, Parallax
+camera and tour controls, encoder availability and export limits.
+
+The current build uses Seiza/C ABI 0.72.5, stacking 0.84.0, Parallax
 0.43.0 and image-io 0.20.0 from published crates.
 
 ## New in 0.11.0

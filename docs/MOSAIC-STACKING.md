@@ -56,14 +56,22 @@ checks selection admission and layout; it is not an integration benchmark.
 
 ## Match panel backgrounds in overlaps
 
-For flat-calibrated lights with similar gains, try **Match panel backgrounds
-in overlaps** under **Registration and memory limits**. Choose **Global**
-or **Local background** normalization and leave **Remove transients after
-stacking** on. The option starts off. Fixed canvases and live stacks keep
-their existing behavior.
+On **Stack**, choose **Expanded mosaic**. Two switches appear under
+**Stacking mode**. Both start on in a new window.
+
+- **Match panel backgrounds in overlaps** reduces brightness steps between
+  panels. Turning it off also disables gradient correction.
+- **Correct broad edge gradients** checks for a consistent brightness slope
+  along an edge. Turn it off to keep matching without this extra correction.
+
+For both options, use **Global** or **Local background** normalization and
+leave **Remove transients after stacking** on under **Processing**. Seiza
+remembers your choices while you switch modes in the same window. Fixed
+canvases and live stacks do not apply these corrections.
 
 During final integration Core estimates differences between overlapping
-panels. Strong vignetting or inconsistent gains can bias those differences.
+panels. Use flat-calibrated lights with similar gains. Strong vignetting or
+inconsistent gains can bias those differences.
 Compare matching on and off with the same inputs and anchor, especially
 across faint, extended emission. Registration errors and gaps in coverage
 need separate checks.
