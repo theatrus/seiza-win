@@ -34,16 +34,11 @@ public sealed partial class FitsStretchWindow
         var preview = new Image { MaxHeight = 220, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(preview, "AI output preview");
 
-        Slider Amount(string label, double value, double minimum, StackPanel host)
+        static Slider Amount(string label, double value, double minimum, StackPanel host)
         {
             var slider = new Slider { Header = $"{label} ({value:P0})", Minimum = minimum,
                 Maximum = 1, StepFrequency = 0.01, Value = value };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
-            slider.ValueChanged += (_, args) =>
-            {
-                slider.Header = $"{label} ({args.NewValue:P0})";
-                ClearPreview();
-            };
             host.Children.Add(slider);
             return slider;
         }
@@ -120,6 +115,15 @@ public sealed partial class FitsStretchWindow
             preview.Source = bitmap;
         }
 
+        foreach (Slider slider in new[] { halos, galaxies, stars, detail })
+        {
+            string label = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(slider);
+            slider.ValueChanged += (_, args) =>
+            {
+                slider.Header = $"{label} ({args.NewValue:P0})";
+                ClearPreview();
+            };
+        }
         tool.SelectionChanged += (_, _) => ClearPreview();
         device.SelectionChanged += (_, _) => ClearPreview();
         defaults.Checked += (_, _) => ClearPreview();
