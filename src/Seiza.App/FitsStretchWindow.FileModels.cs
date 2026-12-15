@@ -67,7 +67,7 @@ public sealed partial class FitsStretchWindow
             bool busy = _fileModelCancellation is not null;
             model.Text = Settings().ModelName;
             summary.Text = isStarless
-                ? "Split the full linear image into starless, stars, diffraction spikes, and galaxies. Keep controls how much signal stays in the starless layer."
+                ? "Split the full linear image into four layers. Galaxy separation uses the plate solution in the file and your object catalog. Keep controls how much signal stays in the starless layer."
                 : "Sharpen the full linear image using its measured star profiles.";
             starlessControls.Visibility = isStarless ? Visibility.Visible : Visibility.Collapsed;
             sharpenControls.Visibility = isStarless ? Visibility.Collapsed : Visibility.Visible;

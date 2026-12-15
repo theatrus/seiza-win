@@ -46,7 +46,7 @@ internal sealed record AiFileToolSettings(AiFileTool Tool, string? Backend = nul
     internal static string FileName(AiFileLayer layer) => layer == AiFileLayer.Spikes
         ? "diffraction-spikes.fits" : layer.ToString().ToLowerInvariant() + ".fits";
 
-    internal string Request(string outputDirectory)
+    internal string Request(string outputDirectory, CatalogStatus? catalog = null)
     {
         static void Add(JsonObject request, string key, double? value, bool allowZero)
         {
@@ -72,6 +72,13 @@ internal sealed record AiFileToolSettings(AiFileTool Tool, string? Backend = nul
             Add(kept, "galaxies", Galaxies, allowZero: true);
             request["outputs"] = outputs;
             request["kept"] = kept;
+            if (catalog is not null)
+            {
+                var sources = new JsonObject();
+                if (catalog.StarCatalog.Path is { } stars) sources["starData"] = stars;
+                if (catalog.Objects.Path is { } objects) sources["objects"] = objects;
+                request["sources"] = sources;
+            }
         }
         return request.ToJsonString();
     }

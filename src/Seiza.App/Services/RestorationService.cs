@@ -32,7 +32,7 @@ internal sealed class AiFileModelResult : IDisposable
     internal IReadOnlyList<AiFileLayer> Layers { get; }
     internal IReadOnlyList<string> Notes { get; set; } = [];
     internal string PathFor(AiFileLayer layer) => Path.Combine(_directory, AiFileToolSettings.FileName(layer));
-    internal string Request(AiFileToolSettings settings) => settings.Request(_directory);
+    internal string Request(AiFileToolSettings settings, CatalogStatus? catalog = null) => settings.Request(_directory, catalog);
 
     internal string SaveLayers(string parent, string name, CancellationToken token)
     {
@@ -353,8 +353,10 @@ internal static class RestorationService
         AiFileModelResult output, IProgress<RestorationProgress> progress, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        string request = output.Request(settings);
         bool starless = settings.Tool == AiFileTool.Starless;
+        string? catalogDirectory = starless ? CatalogSettingsStore.LoadCatalogDirectory() : null;
+        CatalogStatus? catalog = catalogDirectory is null ? null : SeizaCore.GetCatalogStatus(catalogDirectory);
+        string request = output.Request(settings, catalog);
         var open = new JsonObject { ["library"] = RestorationRuntime.GetLibraryPath() };
         if (settings.Backend is { } backend) open["backend"] = backend;
         string options = open.ToJsonString();
