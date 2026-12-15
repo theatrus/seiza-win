@@ -28,7 +28,7 @@ To remove it, close the app and delete the extracted folder. Saved reports
 and the installed application remain.
 
 CORE
-Seiza/C ABI 0.72.3 uses the published analysis 0.29.0 as its baseline.
+Seiza/C ABI 0.72.5 uses the published analysis 0.31.0 as its baseline.
 The packaged seiza-build-info.json records the compiled native revision.
 The local progress/cancellation patch is described in ANALYSIS-PATCH.md and
 recorded separately in build metadata.

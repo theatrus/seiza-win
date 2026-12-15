@@ -145,7 +145,7 @@ or add a custom image-mask plane with an explicit name and distance.
 
 See the [Windows parallax guide](docs/PARALLAX-VIDEO.md) for layer requirements,
 camera and tour controls, encoder availability and export limits. Windows
-0.11.0 uses Seiza/C ABI 0.72.3, stacking 0.82.0, Parallax
+The current build uses Seiza/C ABI 0.72.5, stacking 0.84.0, Parallax
 0.43.0 and image-io 0.20.0 from published crates.
 
 ## New in 0.11.0
@@ -175,7 +175,10 @@ See the [0.10.5 release notes](docs/releases/v0.10.5.md).
 
 Run **Analysis report** on an open FITS/XISF collection to save measurements
 and integration-depth charts. Expanded mosaics can match backgrounds across
-overlaps during final integration. Solved prestacked panels get a stable
+overlaps during final integration. With **Match panel backgrounds in overlaps**
+enabled, **Correct broad edge gradients** lets Core test for a consistent
+brightness slope along an edge. It defaults to off. Compare both settings at
+the same stretch when checking faint nebulosity. Solved prestacked panels get a stable
 central reference. See the [0.10.4 release notes](docs/releases/v0.10.4.md).
 
 ## New in 0.10.3

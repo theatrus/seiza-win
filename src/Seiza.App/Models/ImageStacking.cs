@@ -79,6 +79,7 @@ internal sealed class ImageStackOptions
     public bool RemoveTransients { get; set; } = true;
 
     public bool MatchMosaicBackgrounds { get; set; }
+    public bool CorrectMosaicGradient { get; set; }
 
     /// <summary>The low sigma for transient removal; zero selects the native default.</summary>
     public float TransientLowSigma => Rejection == StackRejectionMode.DeltaSigma
@@ -117,6 +118,10 @@ internal sealed class ImageStackOptions
                 Normalization == StackNormalizationMode.None))
             {
                 return "Matching panel backgrounds requires an expanded mosaic, normalization and final transient removal.";
+            }
+            if (CorrectMosaicGradient && !MatchMosaicBackgrounds)
+            {
+                return "Correcting broad edge gradients requires matching panel backgrounds.";
             }
             if (GpuMemoryMib is < 1 or > MaximumGpuMemoryMib)
             {
@@ -214,7 +219,7 @@ internal sealed class ImageStackOptions
                 StackDemosaic.Bilinear => "bilinear",
                 _ => null,
             }, LearnedDefects, UseGpu && !TraceGpu && GpuMemoryMib is null ? null : GpuPayload(),
-            MatchMosaicBackgrounds);
+            MatchMosaicBackgrounds, CorrectMosaicGradient);
         return JsonSerializer.Serialize(
             payload,
             SeizaJsonSerializerContext.Default.StackOptionsPayload);
@@ -867,7 +872,8 @@ internal sealed record StackOptionsPayload(
     [property: JsonPropertyName("demosaic"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Demosaic,
     [property: JsonPropertyName("defects"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Defects,
     [property: JsonPropertyName("gpu"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StackGpuPayload? Gpu,
-    [property: JsonPropertyName("matchMosaicBackgrounds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MatchMosaicBackgrounds);
+    [property: JsonPropertyName("matchMosaicBackgrounds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool MatchMosaicBackgrounds,
+    [property: JsonPropertyName("correctMosaicGradient"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CorrectMosaicGradient);
 
 internal sealed record StackGpuPayload(
     [property: JsonPropertyName("enabled")] bool Enabled,

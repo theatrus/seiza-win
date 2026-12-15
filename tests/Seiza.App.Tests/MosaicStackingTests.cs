@@ -55,7 +55,15 @@ public sealed class MosaicStackingTests
     }
 
     [OrionFact]
-    public async Task OrionKeepsAllPanelsAndTheFlameBoundarySmooth()
+    public Task OrionKeepsAllPanelsAndTheFlameBoundarySmooth() => CheckOrionAsync(match: false, correct: false);
+
+    [OrionFact]
+    public Task OrionKeepsTheFlameBoundarySmoothWithMatchingOnly() => CheckOrionAsync(match: true, correct: false);
+
+    [OrionFact]
+    public Task OrionKeepsTheFlameBoundarySmoothWithGradientCorrection() => CheckOrionAsync(match: true, correct: true);
+
+    private static async Task CheckOrionAsync(bool match, bool correct)
     {
         string source = Environment.GetEnvironmentVariable("SEIZA_TEST_ORION_PANELS")!;
         string[] panels = Directory.GetFiles(source, "*.xisf").OrderDescending(StringComparer.Ordinal).ToArray();
@@ -65,7 +73,13 @@ public sealed class MosaicStackingTests
         string output = Path.Combine(Path.GetTempPath(), $"orion-{Guid.NewGuid():N}.fits");
         try
         {
-            var options = new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, MaximumCanvasMegasamples = 900 };
+            var options = new ImageStackOptions
+            {
+                CanvasMode = StackCanvasMode.Expanded,
+                MaximumCanvasMegasamples = 900,
+                MatchMosaicBackgrounds = match,
+                CorrectMosaicGradient = correct,
+            };
             var request = new ImageStackRequest(routed.Lights, output, options, new ImageStackCalibration())
             {
                 PrestackedPanels = true,
@@ -86,7 +100,9 @@ public sealed class MosaicStackingTests
             var strip = ImageSourceService.ReadWindow(output, 6497, 6864, 129, 992);
             // Check geometry before using coordinates on this reference.
             Assert.Equal((17956, 15987), (strip.ImageWidth, strip.ImageHeight));
-            Assert.InRange(FlameStep(strip), 0, 0.000025);
+            double step = FlameStep(strip);
+            Console.WriteLine($"Flame boundary step {step:G5}");
+            Assert.InRange(step, 0, 0.000025);
         }
         finally { File.Delete(output); }
     }
@@ -291,6 +307,13 @@ public sealed class MosaicStackingTests
         options.CanvasMode = StackCanvasMode.Expanded;
         using var json = JsonDocument.Parse(options.ToJson());
         Assert.True(json.RootElement.GetProperty("matchMosaicBackgrounds").GetBoolean());
+        Assert.False(json.RootElement.TryGetProperty("correctMosaicGradient", out _));
+        options.CorrectMosaicGradient = true;
+        using var corrected = JsonDocument.Parse(options.ToJson());
+        Assert.True(corrected.RootElement.GetProperty("correctMosaicGradient").GetBoolean());
+        options.MatchMosaicBackgrounds = false;
+        Assert.Throws<ArgumentException>(() => options.ToJson());
+        options.MatchMosaicBackgrounds = true;
         options.RemoveTransients = false;
         Assert.NotNull(options.ValidationMessage);
         options.RemoveTransients = true;
@@ -311,7 +334,7 @@ public sealed class MosaicStackingTests
             string[] paths = [Path.Combine(directory, "a.fits"), Path.Combine(directory, "b.fits")];
             StackingOptionsNativeTests.WriteStarField(paths[0], 0, bayer: false);
             StackingOptionsNativeTests.WriteStarField(paths[1], 20, bayer: false);
-            var options = new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, MatchMosaicBackgrounds = true };
+            var options = new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, MatchMosaicBackgrounds = true, CorrectMosaicGradient = retain };
             await using var session = await ImageStackSession.OpenExpandedAsync(paths, options, new ImageStackCalibration());
             if (retain) await session.RetainMosaicFramesAsync(directory, CancellationToken.None);
             foreach (string path in paths) await session.PushFrameAsync(path);

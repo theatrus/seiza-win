@@ -520,6 +520,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     {
         bool expanded = SelectedTag(CanvasModePicker) == "Expanded";
         MosaicBackgroundToggle.IsEnabled = CanMatchMosaicBackgrounds();
+        MosaicGradientToggle.IsEnabled = MosaicBackgroundToggle.IsEnabled && MosaicBackgroundToggle.IsOn;
         MosaicBackgroundHelp.Text = MosaicBackgroundToggle.IsEnabled
             ? "Fits differences between overlapping panels during final integration. Use flat-calibrated lights with similar gains. Vignetting can bias faint emission. Temporary files use the output drive."
             : "Choose Global or Local background normalization and enable Remove transients after stacking to match overlaps.";
@@ -719,6 +720,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         MinimumOverlap = MinimumOverlapBox.Value,
         RemoveTransients = RemoveTransientsToggle.IsOn,
         MatchMosaicBackgrounds = MosaicBackgroundToggle.IsOn && CanMatchMosaicBackgrounds(),
+        CorrectMosaicGradient = MosaicGradientToggle.IsOn && MosaicBackgroundToggle.IsOn && CanMatchMosaicBackgrounds(),
     };
 
     private static string? SelectedTag(ComboBox picker) =>

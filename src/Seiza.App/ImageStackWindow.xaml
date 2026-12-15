@@ -393,6 +393,8 @@
                             <StackPanel x:Name="MosaicOptionsPanel" Visibility="Collapsed" Spacing="8">
                                 <ToggleSwitch x:Name="MosaicBackgroundToggle" Header="Match panel backgrounds in overlaps" IsOn="False" Toggled="Options_Changed" />
                                 <TextBlock x:Name="MosaicBackgroundHelp" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ToggleSwitch x:Name="MosaicGradientToggle" Header="Correct broad edge gradients" IsOn="False" IsEnabled="False" Toggled="Options_Changed" />
+                                <TextBlock Text="Requires matching panel backgrounds. Automatically corrects a consistent brightness slope along an edge. Compare with this off to check faint nebulosity." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ToggleSwitch x:Name="MosaicDefectsToggle" Header="Learn sensor defects from dithered lights" IsOn="True" Toggled="Options_Changed" />
                                 <TextBlock Text="Uses groups of at least three raw lights without a master dark or per-light calibration. Turn off for undithered exposures." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ToggleSwitch x:Name="AutoCanvasLimitToggle" Header="Automatic canvas memory limit" IsOn="True" Toggled="Options_Changed" />
