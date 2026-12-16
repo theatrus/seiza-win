@@ -797,7 +797,19 @@ star alignment, and no light stack is started.
 
 Choose **Stack…** in the toolbar. Add frames or use the prefilled collection.
 Start directly from Stack after automatic matching completes. Expand
-**Light frames** to exclude exposures. **Processing → Registration reference**
+**Light frames** to exclude exposures. With a Core build supporting frame review,
+choose **Review frame quality** to measure selected raw lights. If untagged
+lights all share a filter, enter it in **Review filter for untagged lights**.
+This affects review only. Leave it blank for mixed or unknown bands.
+
+Inspect flags for soft focus, trailing, low star counts, transparency,
+obstructions and uneven backgrounds. A dark center can suggest a problem even
+if every exposure is affected. Check the original frames before deciding.
+**Select flagged** checks the suggested rows. **Exclude** deselects the
+checked lights for this stack. **Close** and **Cancel** leave the selection
+alone. No files are modified. **Select all** restores the full light list.
+
+**Processing → Registration reference**
 contains reference selection; its first selected light remains the default.
 When headers or filenames identify multiple filters, separate outputs are enabled
 by default. **Review matches** opens evidence and **Done** returns to Stack.
@@ -1052,3 +1064,12 @@ WinUI, .NET, catalogs, or solving code.
 
 See [Architecture](docs/ARCHITECTURE.md) for component boundaries and
 performance rules.
+
+### Testing a local Seiza Core
+
+For a pre-release Core build, set `$env:SEIZA_CORE_SOURCE` to the absolute
+path of the Seiza workspace before building the app. The Windows build compiles
+its locked C ABI, records its Git revision and audits the native DLLs. Shell and
+platform libraries keep using the application lockfile. Leave this variable
+unset for the pinned registry version. The frame review button appears only
+for raw exposures when the loaded C ABI provides both quality functions.

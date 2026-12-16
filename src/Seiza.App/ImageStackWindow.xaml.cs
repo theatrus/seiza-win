@@ -383,6 +383,11 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private void RefreshGroupsAndValidation()
     {
         IReadOnlyList<string> selected = SelectedPaths;
+        bool canReview = _inputKind == StackInputKind.Exposures && LightQualityService.IsAvailable;
+        ReviewQualityButton.Visibility = canReview ? Visibility.Visible : Visibility.Collapsed;
+        ReviewQualityButton.IsEnabled = !_routing && !_running && selected.Count > 0;
+        QualityFilter.Visibility = canReview && selected.Any(path => ImageFilenameFilter.Resolve(path, _filterNames) is null)
+            ? Visibility.Visible : Visibility.Collapsed;
         bool hasMultipleFilters = ImageStackGrouping.HasMultipleDetectedFilters(selected, _filterNames);
         SplitByFilterToggle.IsEnabled = hasMultipleFilters;
         SplitByFilterToggle.Visibility = hasMultipleFilters ? Visibility.Visible : Visibility.Collapsed;

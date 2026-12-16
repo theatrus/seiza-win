@@ -97,7 +97,7 @@ $cargoAction = if ($Test) { "test" } else { "build" }
 $releaseFlag = if ($Configuration -eq "Release") { " --release" } else { "" }
 $nativePackageSpec = "seiza-cabi@$($nativePackage.version)"
 $workspaceNativeBuildCommand = "cargo build --package $nativePackageSpec --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
-if ($Test) {
+if ($Test -and -not $env:SEIZA_CORE_SOURCE) {
     # Stage the published C ABI and its sibling fixtures outside the registry cache.
     $calibrationPackages = @($packages | Where-Object {
         $_.name -eq "seiza-calibration" -and $_.source -like "registry+*"
@@ -135,6 +135,25 @@ else {
     # compatible transitive patches such as seiza-calibration bug fixes.
     $cargoCommand = $workspaceNativeBuildCommand
 }
+# A development build may use an adjacent Seiza checkout before a crates.io release.
+# Keep platform and shell extensions on the Windows application lockfile.
+$sourceCore = $env:SEIZA_CORE_SOURCE
+if ($sourceCore) {
+    $sourceCore = (Resolve-Path -LiteralPath $sourceCore).Path
+    $manifest = Join-Path $sourceCore "Cargo.toml"
+    $coreGraph = & cargo metadata --no-deps --locked --manifest-path $manifest --format-version 1 | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw "Could not read Seiza source metadata." }
+    $nativePackage = $coreGraph.packages | Where-Object { $_.name -eq "seiza-cabi" }
+    if (-not $nativePackage) { throw "SEIZA_CORE_SOURCE must point to a Seiza workspace." }
+    $resolvedRevision = & git -C $sourceCore rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw "Cannot determine Seiza source revision." }
+    $coreTarget = Join-Path $sourceCore "target"
+    $cargoCommand = "cargo build --manifest-path `"$manifest`" --package seiza-cabi --target-dir `"$coreTarget`" --locked$releaseFlag$runtimeFlags"
+    if ($Test) {
+        $cargoCommand = "cargo test --manifest-path `"$manifest`" --package seiza-cabi --target-dir `"$coreTarget`" --locked$releaseFlag$runtimeFlags && $cargoCommand"
+    }
+}
+
 $thumbnailCommand = "cargo $cargoAction --package seiza-thumbnail-provider --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
 $platformCommand = "cargo $cargoAction --package seiza-platform --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
 if ($Test) {
@@ -161,6 +180,9 @@ try {
     $nativeProfileDirectory = Join-Path $targetDirectory "$nativeTarget\$($Configuration.ToLowerInvariant())"
     $dllNames = @("seiza_cabi.dll", "seiza_thumbnail_provider.dll", "seiza_platform.dll")
     $dllPaths = @($dllNames | ForEach-Object { Join-Path $nativeProfileDirectory $_ })
+    if ($sourceCore) {
+        $dllPaths[0] = Join-Path $coreTarget "$nativeTarget\$($Configuration.ToLowerInvariant())\seiza_cabi.dll"
+    }
     & (Join-Path $workspaceRoot ".github\scripts\test-windows-runtime-dependencies.ps1") -Path $dllPaths
 
     # Keep the existing MSBuild/test payload paths. Audit before copying so an
