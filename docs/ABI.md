@@ -4,7 +4,9 @@
 The same API is statically linked by the macOS app and dynamically loaded by
 the Windows app. Its implementation lives in the upstream Seiza workspace;
 this repository resolves the published Seiza dependencies through `Cargo.lock`.
-Windows patches `seiza-analysis` 0.31.0 locally for progress and cancellation.
+The C ABI uses the published `seiza-analysis` 0.32.0 for frame quality.
+Only `seiza-platform` uses the local 0.31.0 observer patch for project report
+progress and cancellation.
 The packaged build metadata records the C ABI source revision and the analysis
 patch version. See the [analysis source notice](../rust/seiza-analysis/UPSTREAM.md).
 

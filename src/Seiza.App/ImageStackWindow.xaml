@@ -11,6 +11,15 @@
     </Window.SystemBackdrop>
 
     <Grid x:Name="ContentRoot">
+        <Grid.Resources>
+            <DataTemplate x:Key="QualityTemplate">
+                <StackPanel Margin="0,6" Spacing="3">
+                    <TextBlock Text="{Binding FileName}" ToolTipService.ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Measurements}" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </DataTemplate>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -107,6 +116,9 @@
                                         <Button Grid.Column="1" Click="SelectAll_Click" Content="Select all" />
                                         <Button Grid.Column="2" Click="SelectNone_Click" Content="Deselect all" />
                                     </Grid>
+                                    <TextBox x:Name="QualityFilter" Visibility="Collapsed" MaxLength="80"
+                                             Header="Review filter for untagged lights" PlaceholderText="Optional, e.g. Ha" />
+                                    <Button x:Name="ReviewQualityButton" Content="Review frame quality" Click="ReviewQuality_Click" IsEnabled="False" Visibility="Collapsed" />
                                     <ListView
                                         x:Name="FrameList"
                                         Height="190"

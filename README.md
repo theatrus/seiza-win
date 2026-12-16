@@ -168,8 +168,9 @@ or add a custom image-mask plane with an explicit name and distance.
 See the [Windows parallax guide](docs/PARALLAX-VIDEO.md) for layer requirements,
 camera and tour controls, encoder availability and export limits.
 
-The current build uses Seiza/C ABI 0.72.5, stacking 0.84.0, Parallax
-0.43.0 and image-io 0.20.0 from published crates.
+The current build uses Seiza/C ABI 0.72.8, stacking 0.84.0, Parallax
+0.43.0 and image-io 0.20.0 from published crates. Frame review uses
+the shared quality checks in seiza-analysis 0.32.0.
 
 ## New in 0.11.1
 
@@ -812,7 +813,23 @@ star alignment, and no light stack is started.
 
 Choose **Stack…** in the toolbar. Add frames or use the prefilled collection.
 Start directly from Stack after automatic matching completes. Expand
-**Light frames** to exclude exposures. **Processing → Registration reference**
+**Light frames** to exclude exposures. Choose **Review frame quality** to
+measure selected raw lights. If all untagged lights share a filter, enter it
+in **Review filter for untagged lights**. This affects review only. Leave it
+blank for mixed or unknown bands. When sky-panel grouping is active, review
+uses verified panels to compare repeated exposures even when their headers
+lack coordinates. Files changed since solving lose their panel association
+until you solve them again.
+
+Inspect flags for soft focus, trailing, low star counts, transparency,
+obstructions and uneven backgrounds. A dark center can suggest a problem even
+if every exposure is affected. Check the original frames before deciding.
+**Select flagged** checks the suggested rows. **Exclude selected** deselects
+the checked lights for this stack. **Close** and **Cancel** leave the
+selection alone. No files are modified. **Select all** restores the full
+light list.
+
+**Processing → Registration reference**
 contains reference selection; its first selected light remains the default.
 When headers or filenames identify multiple filters, separate outputs are enabled
 by default. **Review matches** opens evidence and **Done** returns to Stack.
@@ -1067,3 +1084,12 @@ WinUI, .NET, catalogs, or solving code.
 
 See [Architecture](docs/ARCHITECTURE.md) for component boundaries and
 performance rules.
+
+### Testing a local Seiza Core
+
+For a pre-release Core build, set `$env:SEIZA_CORE_SOURCE` to the absolute
+path of the Seiza workspace before building the app. The Windows build compiles
+its locked C ABI, records its Git revision and audits the native DLLs. Shell and
+platform libraries keep using the application lockfile. Leave this variable
+unset for the pinned registry version. The frame review button appears only
+for raw exposures when the loaded C ABI provides both quality functions.

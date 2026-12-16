@@ -14,7 +14,8 @@ Checkpoints cover discovery, reading, detector measurement, registration and
 sampling, and depth replay. A decoder, detector, or registrar finishes its
 current operation before stopping. Rust drops temporary samples on return.
 
-The Windows adapter provides the host callback ABI in
-`rust/seiza-platform/src/analysis.rs`. Remove this local override when upstream
+Only the project report adapter in `rust/seiza-platform/src/analysis.rs`
+depends on this local crate. Frame review calls the published C ABI and
+uses its upstream analysis dependency. Remove the local crate when upstream
 offers an equivalent progress and cancellation API. The portable ZIP includes
 this notice and records the patch in `seiza-build-info.json`.

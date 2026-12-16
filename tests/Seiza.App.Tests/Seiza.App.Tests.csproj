@@ -11,6 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\Seiza.App\Interop\NativeMethods.LightQuality.cs" Link="Interop/NativeMethods.LightQuality.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\LightQualityService.cs" Link="Services/LightQualityService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\StretchPreviewScheduler.cs" Link="Services/StretchPreviewScheduler.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\AiProcessingService.cs" Link="Services/AiProcessingService.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ImageRenderService.cs" Link="Services/ImageRenderService.cs" />

@@ -52,6 +52,18 @@ internal sealed record SkyPanelAnalysis(IReadOnlyList<SkyField> Fields,
         return outputs;
     }
 
+    public Func<string, string?> CreateReviewPanelLookup()
+    {
+        var panels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (SkyField field in Fields)
+        foreach (SkyPanel panel in field.Panels)
+        foreach (SkySolvedFrame frame in panel.Frames)
+            panels.Add(frame.Path, panel.Id);
+
+        // Check each source on the review worker just before measuring it.
+        return path => panels.TryGetValue(path, out var id) && SourcesUnchanged([path]) ? id : null;
+    }
+
     public bool SourcesUnchanged(IEnumerable<string> selected)
     {
         try { return selected.All(path => Sources.TryGetValue(path, out var stamp) && stamp == SkySourceStamp.Capture(path)); }

@@ -11,7 +11,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 seiza.workspace = true
-seiza-analysis.workspace = true
+# Keep the observer patch local to project reports. The C ABI uses the
+# published seiza-analysis crate for light-frame quality.
+seiza-analysis = { path = "../seiza-analysis" }
 seiza-compose.workspace = true
 seiza-stacking.workspace = true
 seiza-stretch.workspace = true
