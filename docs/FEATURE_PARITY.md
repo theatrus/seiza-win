@@ -5,7 +5,24 @@ Seiza for Windows. It tracks user-visible behavior, shared-core readiness, and
 Windows-specific integration separately so a feature is not marked complete
 merely because its Rust implementation exists.
 
-## Baseline
+## Shipped desktop baseline
+
+[Windows 0.11.1](https://github.com/theatrus/seiza-win/releases/tag/v0.11.1)
+and [macOS 0.11.1](https://github.com/theatrus/seiza-mac/releases/tag/v0.11.1)
+ship Seiza Core and C ABI 0.72.5 with stacking 0.84.0.
+
+| Capability | Windows and macOS 0.11.1 |
+| --- | --- |
+| Analysis reports | HTML measurements and integration-depth charts for an open FITS/XISF collection. |
+| Expanded mosaics | Overlap background matching and optional broad edge-gradient correction. Both require Global or Local background normalization and final transient removal. |
+| Local AI | Denoise, measured-profile Sharpen, and Star Removal with four aligned FITS outputs. Windows runs on x64 and macOS AI runs on Apple silicon. |
+| Catalogs | Gaia DR4 solver sets include G≤17 and G≤20. Selecting G≤20 supplies more faint-star positions when using Star Removal on solved images. |
+| Native integration | File Explorer thumbnails and previews on Windows. Finder thumbnails and Quick Look on macOS. |
+
+See the [desktop release notes](https://seiza.fyi/releases) for user-facing
+changes. The earlier rows retain their validation baselines.
+
+## Historical baseline
 
 - macOS reference: `main` at
   [`c8e4f07`](https://github.com/theatrus/seiza-mac/commit/c8e4f07bd77963a92c39ac7e1bc65c87df93225a)
