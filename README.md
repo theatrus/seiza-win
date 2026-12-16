@@ -816,7 +816,10 @@ Start directly from Stack after automatic matching completes. Expand
 **Light frames** to exclude exposures. Choose **Review frame quality** to
 measure selected raw lights. If all untagged lights share a filter, enter it
 in **Review filter for untagged lights**. This affects review only. Leave it
-blank for mixed or unknown bands.
+blank for mixed or unknown bands. When sky-panel grouping is active, review
+uses verified panels to compare repeated exposures even when their headers
+lack coordinates. Files changed since solving lose their panel association
+until you solve them again.
 
 Inspect flags for soft focus, trailing, low star counts, transparency,
 obstructions and uneven backgrounds. A dark center can suggest a problem even

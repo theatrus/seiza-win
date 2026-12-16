@@ -43,7 +43,8 @@ public sealed partial class ImageStackWindow
         LightQualityRow[] rows;
         try
         {
-            rows = await LightQualityService.ReviewAsync(paths, filters, progress, cancellation.Token);
+            var panelForPath = SkyGroupingToggle.IsOn ? _skyAnalysis?.CreateReviewPanelLookup() : null;
+            rows = await LightQualityService.ReviewAsync(paths, filters, progress, cancellation.Token, panelForPath);
         }
         catch (OperationCanceledException)
         {

@@ -5,7 +5,7 @@ using Seiza.App.Interop;
 
 namespace Seiza.App.Services;
 
-internal sealed record LightQualityOptions(string? Filter);
+internal sealed record LightQualityOptions(string? Filter, string? Panel);
 internal sealed record LightQualityRequest(string Path, LightQualityOptions Options);
 internal sealed record LightAssessment(string Status, string Reason, string[] Flags, int Peers);
 internal sealed record LightQualityRow(string Path, LightAssessment Assessment, int? Stars, double? Fwhm, double? CenterDrop)
@@ -49,12 +49,12 @@ internal static class LightQualityService
 
     internal static Task<LightQualityRow[]> ReviewAsync(
         IReadOnlyList<string> paths, IReadOnlyDictionary<string, string?> filters,
-        IProgress<int>? progress, CancellationToken cancellationToken) =>
-        Task.Run(() => Review(paths, filters, progress, cancellationToken), cancellationToken);
+        IProgress<int>? progress, CancellationToken cancellationToken, Func<string, string?>? panelForPath = null) =>
+        Task.Run(() => Review(paths, filters, progress, panelForPath, cancellationToken), cancellationToken);
 
     private static LightQualityRow[] Review(
         IReadOnlyList<string> paths, IReadOnlyDictionary<string, string?> filters,
-        IProgress<int>? progress, CancellationToken cancellationToken)
+        IProgress<int>? progress, Func<string, string?>? panelForPath, CancellationToken cancellationToken)
     {
         var rows = new LightQualityRow[paths.Count];
         var measurements = new List<JsonElement>();
@@ -64,7 +64,7 @@ internal static class LightQualityService
         {
             cancellationToken.ThrowIfCancellationRequested();
             string path = paths[i];
-            var request = new LightQualityRequest(path, new(filters.GetValueOrDefault(path)));
+            var request = new LightQualityRequest(path, new(filters.GetValueOrDefault(path), panelForPath?.Invoke(path)));
             string input = JsonSerializer.Serialize(request, json.LightQualityRequest);
             nint result = NativeMethods.MeasureLightQuality(input, out nint error);
             if (result == 0)

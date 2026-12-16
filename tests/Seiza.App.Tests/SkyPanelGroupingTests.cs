@@ -7,6 +7,35 @@ namespace Seiza.App.Tests;
 public sealed class SkyPanelGroupingTests
 {
     [Fact]
+    public async Task QualityReviewComparesOnlyRepeatedPointingsWhenHeadersLackCoordinates()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            string[] paths = [Path.Combine(dir.FullName, "a.fit"), Path.Combine(dir.FullName, "b.fit"),
+                Path.Combine(dir.FullName, "neighbor.fit")];
+            foreach (string path in paths)
+                CalibrationParityFixtures.WriteFrame(path, 160, 160, (_, _) => 600);
+
+            var frames = paths.Select(path => Frame(path)).ToArray();
+            double[][] overlaps = [[1, 1, .1], [1, 1, .1], [.1, .1, 1]];
+            var analysis = new SkyPanelAnalysis(SkyPanelGrouping.Group(frames, overlaps), [],
+                paths.ToDictionary(path => path, SkySourceStamp.Capture, StringComparer.OrdinalIgnoreCase),
+                frames, overlaps);
+            Assert.Single(analysis.Fields);
+            var filters = paths.ToDictionary(path => path, _ => (string?)"Ha");
+            var panelForPath = analysis.CreateReviewPanelLookup();
+            var rows = await LightQualityService.ReviewAsync(paths, filters, null, CancellationToken.None, panelForPath);
+            Assert.Equal([2, 2, 1], rows.Select(row => row.Assessment.Peers));
+
+            File.SetLastWriteTimeUtc(paths[0], File.GetLastWriteTimeUtc(paths[0]).AddMinutes(-1));
+            Assert.Null(panelForPath(paths[0]));
+            Assert.NotNull(panelForPath(paths[1]));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void Full513LightMatrixAndGroupingRetainBothSkyFields()
     {
         SkySolvedFrame[] frames = Enumerable.Range(0, 513)
