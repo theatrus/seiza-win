@@ -2631,9 +2631,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.72.5"
+version = "0.72.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "789e83fb4f0488d975538d0869481d443e7451f342c3464506aa6666c521edf2"
+checksum = "c80dd6c82d07ce6c4a217c9b9d77b75549de2ef0a6ec3698040f1f77b7ee7c50"
 dependencies = [
  "bytes",
  "directories",
@@ -2678,6 +2678,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "seiza-analysis"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ffc4c44868c00e75496e451cae4e147a0d1e4f80e01f6f359528e4e7284dc63"
+dependencies = [
+ "seiza-core",
+ "seiza-fits",
+ "seiza-image-io",
+ "seiza-stacking",
+ "seiza-stars",
+ "seiza-stats",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "seiza-background"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2692,15 +2710,15 @@ dependencies = [
 
 [[package]]
 name = "seiza-cabi"
-version = "0.72.5"
+version = "0.72.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4572df7da16b3be0beff4ea334c203c56c41617b5d72f41ac8564fb6560b2bb"
+checksum = "43554eeb06a9f0e31283677d89bda350265e1e24d406440d775e4ce6c2c987a4"
 dependencies = [
  "cbindgen",
  "image",
  "schemars",
  "seiza",
- "seiza-analysis",
+ "seiza-analysis 0.32.0",
  "seiza-background",
  "seiza-calibration",
  "seiza-compose",
@@ -2788,9 +2806,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-download"
-version = "0.16.0"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc2469790e669c9dee2ce829a5eb5f886d31be53d2f131d32e46976b758a6070"
+checksum = "f954b2fba9ae148927e3ed53f1501220a495e09d39cd3edb2e25c9797367ba5e"
 dependencies = [
  "async-compression",
  "directories",
@@ -2862,9 +2880,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-model"
-version = "0.28.0"
+version = "0.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a02dbbd1c1fde793bcd302dbc043f216fc0b592e4cc899656c84f13841955979"
+checksum = "dad7db9d2f12c33126c217845d78ec3a0c6b69bbf56bcb76e2c4ca36d82db9ac"
 dependencies = [
  "directories",
  "half",
@@ -2930,7 +2948,7 @@ name = "seiza-platform"
 version = "0.1.0"
 dependencies = [
  "seiza",
- "seiza-analysis",
+ "seiza-analysis 0.31.0",
  "seiza-compose",
  "seiza-download",
  "seiza-fits",

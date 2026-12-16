@@ -162,7 +162,7 @@ if ($Test) {
     # clean runner no earlier build exists to satisfy their Exists conditions.
     $thumbnailCommand += " && cargo build --package seiza-thumbnail-provider --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
     $platformCommand += " && cargo build --package seiza-platform --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
-    $platformCommand += " && cargo test --package seiza-analysis --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
+    $platformCommand += " && cargo test --manifest-path `"$workspaceRoot\rust\seiza-analysis\Cargo.toml`" --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"
     # Dependency dev-targets must run from the published archive, not the
     # application workspace. The shipped DLL still uses the application lock.
     $platformCommand += " && cargo test --manifest-path `"$($parallaxPackage.manifest_path)`" --package seiza-parallax --lib --target-dir `"$targetDirectory`" --locked$releaseFlag$runtimeFlags"

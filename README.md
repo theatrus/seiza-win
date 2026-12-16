@@ -168,8 +168,9 @@ or add a custom image-mask plane with an explicit name and distance.
 See the [Windows parallax guide](docs/PARALLAX-VIDEO.md) for layer requirements,
 camera and tour controls, encoder availability and export limits.
 
-The current build uses Seiza/C ABI 0.72.5, stacking 0.84.0, Parallax
-0.43.0 and image-io 0.20.0 from published crates.
+The current build uses Seiza/C ABI 0.72.8, stacking 0.84.0, Parallax
+0.43.0 and image-io 0.20.0 from published crates. Frame review uses
+the shared quality checks in seiza-analysis 0.32.0.
 
 ## New in 0.11.1
 
@@ -812,17 +813,18 @@ star alignment, and no light stack is started.
 
 Choose **Stack…** in the toolbar. Add frames or use the prefilled collection.
 Start directly from Stack after automatic matching completes. Expand
-**Light frames** to exclude exposures. With a Core build supporting frame review,
-choose **Review frame quality** to measure selected raw lights. If untagged
-lights all share a filter, enter it in **Review filter for untagged lights**.
-This affects review only. Leave it blank for mixed or unknown bands.
+**Light frames** to exclude exposures. Choose **Review frame quality** to
+measure selected raw lights. If all untagged lights share a filter, enter it
+in **Review filter for untagged lights**. This affects review only. Leave it
+blank for mixed or unknown bands.
 
 Inspect flags for soft focus, trailing, low star counts, transparency,
 obstructions and uneven backgrounds. A dark center can suggest a problem even
 if every exposure is affected. Check the original frames before deciding.
-**Select flagged** checks the suggested rows. **Exclude** deselects the
-checked lights for this stack. **Close** and **Cancel** leave the selection
-alone. No files are modified. **Select all** restores the full light list.
+**Select flagged** checks the suggested rows. **Exclude selected** deselects
+the checked lights for this stack. **Close** and **Cancel** leave the
+selection alone. No files are modified. **Select all** restores the full
+light list.
 
 **Processing → Registration reference**
 contains reference selection; its first selected light remains the default.
