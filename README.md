@@ -13,9 +13,22 @@ a WinUI 3 interface and GPU-backed viewport with the shared
 · [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.1/SHA256SUMS.txt)
 · [Previous versions](https://github.com/theatrus/seiza-win/releases)
 
-[Seiza Desktop website](https://seiza.fyi/#downloads) · [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
+[Seiza Desktop website](https://seiza.fyi/#desktop-downloads) · [Desktop release notes](https://seiza.fyi/releases) · [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
 [Seiza Desktop for Mac](https://github.com/theatrus/seiza-mac) ·
 [FITS and XISF for Photoshop](https://github.com/theatrus/xisf-photoshop)
+
+Requires Windows 11 24H2 or newer on x64. See [installation and signed updates](#install).
+
+## Features
+
+- **[Image viewing and folder review](#image-viewing-and-folder-review)** — Browse FITS, XISF, and common raster images with cached thumbnails, live stretches, headers, and image statistics.
+- **[Frame analysis](#star-and-sensor-tilt-analysis)** — Measure star quality and sensor tilt. Run an HTML analysis report on an open collection to compare frames, noise, and integration depth.
+- **[Plate solving and sky overlays](#plate-solving-and-sky-overlays)** — Solve locally, draw WCS grids and catalog labels, and export WCS. Choose a Gaia DR4 solver catalog and download offline parallax distances in Settings.
+- **[Calibrated stacking and mosaics](#directory-image-stacking)** — Build or reuse calibration masters, stack a folder or watch it live, and combine expanded mosaics. Match backgrounds across overlapping panels and optionally correct broad edge gradients.
+- **[Linear image processing](#ai-models)** — Reduce fine grain and broad mottling, sharpen stars and detail with separate controls, and split a starless image, stars, diffraction spikes, and galaxies into aligned FITS files.
+- **[Color Tools](#color-stacking-and-calibration)** — Compose HOO or SHO color, review continuum fits, and extract or restore RGB stars.
+- **[Parallax videos and tours](#parallax-videos-and-tours)** — Build an editable camera tour from aligned starless and stars images. Use offline distances and export H.264 or HEVC video with a supported encoder.
+- **[Image export and Explorer integration](#image-export-and-explorer-integration)** — Export full-size images and overlays. View FITS and XISF thumbnails and previews in File Explorer.
 
 ## Start a stack
 
@@ -42,23 +55,30 @@ calibration masters independently of a light stack.
 
 ![Stack summary with automatic calibration matching](docs/images/mac96-stack-summary.jpg)
 
-## Features
-
-- **[Parallax videos and tours](#parallax-videos-and-tours)** — Turn an astrophoto into a depth-aware camera tour with painted dust and title cards, then export video or lossless PNG frames.
-- **[Image viewing and folder review](#image-viewing-and-folder-review)** — Browse nested capture folders with collapsible path, filter or file-type groups, cached thumbnails and fast previews.
-- **[Stretch and image processing](#stretch-and-image-processing)** — Build live stretch recipes, correct backgrounds, and apply light deconvolution.
-- **[AI Models](#ai-models)** — Restore a linear stack with a Seiza noise model and control how much grain and mottle to reduce.
-- **[Directory and live stacking](#directory-image-stacking)** — Align and combine selected frames or [watch a capture folder](#live-folder-stacking), with calibration, shared-reference alignment, and resumable sessions.
-- **[Plate solving and sky overlays](#plate-solving-and-sky-overlays)** — Solve locally, identify stars and deep-sky objects, and export WCS solutions.
-- **[Star and tilt measurement](#star-and-sensor-tilt-analysis)** — Measure stellar quality and sensor tilt, with optional parallelogram and triangle diagrams.
-- **[Catalogs and distance data](#catalogs-and-distance-data)** — Download and verify solver catalogs and offline parallax distances from native controls.
-- **[Image export and Explorer integration](#image-export-and-explorer-integration)** — Save full-size images with overlays and preview FITS/XISF files in Windows Explorer.
-
 ## AI Models
 
-Open a linear mono or RGB FITS or XISF stack, choose **Processing** in the
-main toolbar, and turn on **AI noise reduction**. Seiza automatically installs
-the recommended model and ONNX Runtime when needed. Installed models work offline.
+Open a linear FITS or XISF stack and choose **Processing**. Seiza downloads the
+recommended models on first use. Installed models process images locally.
+
+### Sharpen and Star Removal
+
+Open **Processing → AI Sharpen and Star Removal**. Use **Sharpen** to adjust
+target star and detail widths from measured star profiles, preview the result, and
+save a separate linear FITS. Use **Star Removal → Split Layers** to preview and
+save a starless image, stars, diffraction spikes, and galaxies together as four
+aligned linear FITS files.
+
+**Keep halos** and **Keep galaxies** move signal back into the starless image
+as you increase them. The controls start at zero for a full split. With an image
+plate solution, select **Gaia DR4 Solver G≤20** in catalog settings for more
+faint stars and use the installed object catalog for galaxy separation.
+
+See the [model guide](https://seiza.fyi/models) for before-and-after examples.
+
+### AI noise reduction
+
+Turn on **AI noise reduction** in the processing steps. The desktop app includes
+ONNX Runtime and uses the selected local device.
 
 Adjust **Grain reduction** and **Mottle reduction** in the processing steps,
 before background correction, deconvolution and stretch. The initial preview
@@ -159,13 +179,8 @@ expanded mosaics. See the [0.11.1 release notes](docs/releases/v0.11.1.md).
 
 ## New in 0.11.0
 
-Open a linear FITS or XISF image and choose **Processing → AI Sharpen and Star Removal**.
-**Star Removal** splits the full image into four aligned linear FITS layers:
-starless, stars, diffraction spikes, and galaxies. Preview each layer and save the
-set to one folder. Adjust how much halo and galaxy signal stays in the starless
-layer. **Sharpen** measures the star profiles in the full image and can export a
-sharpened linear FITS. The models download on first use and run locally.
-See the [0.11.0 release notes](docs/releases/v0.11.0.md).
+Added full-image sharpening and star removal with aligned FITS layers. See the
+[AI model workflows](#ai-models) and [0.11.0 release notes](docs/releases/v0.11.0.md).
 
 ## New in 0.10.6
 
