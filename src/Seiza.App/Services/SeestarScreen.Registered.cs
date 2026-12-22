@@ -4,7 +4,7 @@ internal static partial class SeestarScreen
 {
     // Residuals are in camera coordinates. Align the reference sky to the
     // subject, then compare foreground motion in the original camera frame.
-    private sealed record RegisteredFrame(SessionSample Sample, float[] Difference, BranchCurve? Curve);
+    private sealed record RegisteredFrame(SessionSample Sample, float[] Difference, BranchCurve? Curve, bool Local);
 
     private static float[] NormalizedSky(float[] bins, int width, int height, Field field)
     {
@@ -60,7 +60,7 @@ internal static partial class SeestarScreen
         var residual = SkyDifference(field.Normalized, references, w, h, local);
         if (residual == null) return null;
         var curve = candidate ? RegisteredCurve(field.Normalized, residual, w, h) : null;
-        return new(sample, residual, curve);
+        return new(sample, residual, curve, local);
     }
 
     private static float[]? SkyDifference(float[] sky, List<(float[] Grid, Transform Map)> references,

@@ -5,6 +5,36 @@ namespace Seiza.App.Tests;
 
 public sealed class SeestarConsistencyTests
 {
+    [Fact]
+    public void AddingLightsRechecksOnlyTheirFoldersAndIgnoresDuplicates()
+    {
+        string[] first = [@"D:\sky\a.fit", @"D:\other\b.fit", @"D:\sky\reject\c.fit"];
+        string[] added = [@"D:\SKY\d.fit", @"D:\sky\D.fit"];
+        Assert.Equal(new[] { added[0], first[0] }, SeestarScreen.ReviewPaths(added, first));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void MosaicEdgeNeedsRegisteredDimmingOnlyWhereSkyOverlaps(int side)
+    {
+        const int w = 54, h = 96;
+        var map = new float[w * h];
+        bool Remains() => SeestarScreen.EdgeRemainsAfterRegistration(map, w, h, side);
+        Assert.False(Remains());
+        for (int i = 0; i < map.Length; i++)
+        {
+            int x = i % w, y = i / w;
+            int depth = side switch { 0 => y, 1 => h - 1 - y, 2 => x, _ => w - 1 - x };
+            if (depth == 2) map[i] = .6f;
+        }
+        Assert.True(Remains());
+        Array.Fill(map, float.NaN);
+        Assert.True(Remains());
+    }
+
     private static float[] BinnedSky(Func<int, int, float> value)
     {
         var bins = new float[270 * 480];
@@ -532,6 +562,25 @@ public sealed class SeestarConsistencyTests
             pixels[y * width + x] += 50000 - i * 1000;
         }
         return SeestarScreen.Measure(pixels, width, height);
+    }
+
+    [Fact]
+    public void AddingSecondSkyMatchClearsEarlierWarningJustLikeOneImport()
+    {
+        var lights = new Dictionary<string, SeestarScreen.Exposure>
+        {
+            ["sky/a.fit"] = new(Field(-80, -80), "LP"),
+            ["sky/b.fit"] = new(Field(0, 0), "LP"),
+            ["sky/c.fit"] = new(Field(100, 100), "LP"),
+        };
+        Dictionary<string, SeestarLight> Review(IEnumerable<string> paths) =>
+            SeestarScreen.Review(paths, path => lights[path], CancellationToken.None);
+        var first = Review(["sky/a.fit", "sky/b.fit"]);
+        Assert.False(first["sky/b.fit"].Select());
+        var updated = Review(SeestarScreen.ReviewPaths(["sky/c.fit"], first.Keys));
+        Assert.True(updated["sky/b.fit"].Select());
+        foreach (var (path, light) in Review(lights.Keys))
+            Assert.Equal(light, updated[path]);
     }
 
     [Fact]

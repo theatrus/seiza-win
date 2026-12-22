@@ -11,15 +11,18 @@ public sealed partial class ImageStackWindow
     private StackInputKind _inputKind;
     private readonly Dictionary<string, SeestarLight> _seestar = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly HashSet<string> _manualSelections = new(StringComparer.OrdinalIgnoreCase);
+
     private async Task ScreenSeestarAsync(StackInputRoutingResult routed, CancellationToken token)
     {
         if (routed.Kind != StackInputKind.Exposures || routed.Lights.Length == 0) return;
+        var paths = SeestarScreen.ReviewPaths(routed.Lights, _seestar.Keys);
         var progress = new Progress<int>(index =>
         {
             if (!_closed && !token.IsCancellationRequested && (_routing || _running))
-                LightCountText.Text = $"Checking Seestar obstructions · light {index} of {routed.Lights.Length}";
+                LightCountText.Text = $"Checking Seestar obstructions · light {index} of {paths.Length}";
         });
-        var screened = await SeestarScreen.InspectAsync(routed.Lights, progress, token);
+        var screened = await SeestarScreen.InspectAsync(paths, progress, token);
         token.ThrowIfCancellationRequested();
         if (_closed || screened.Count == 0) return;
         foreach (var pair in screened) _seestar[pair.Key] = pair.Value;
@@ -80,6 +83,7 @@ public sealed partial class ImageStackWindow
                     ReferenceEquals(sender, ExcludeTrails) ? light.SevereTrail :
                     ReferenceEquals(sender, ExcludeLost) ? light.FieldLoss is not null : light.Obstructed;
                 if (!affected) continue;
+                _manualSelections.Remove(frame.Path);
                 if (!InitiallySelected(frame.Path)) FrameList.SelectedItems.Remove(frame);
                 else if (!FrameList.SelectedItems.Contains(frame)) FrameList.SelectedItems.Add(frame);
             }
@@ -125,11 +129,18 @@ public sealed partial class ImageStackWindow
             int duplicates = paths.Length - added.Length;
             if (duplicates > 0) messages.Add($"{duplicates} already-added frames ignored; existing selections kept.");
             {
-                var selected = SelectedPaths.Concat(routed.Lights.Where(InitiallySelected)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var selected = SelectedPaths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var frame in _frames)
+                {
+                    if (!_seestar.ContainsKey(frame.Path) || _manualSelections.Contains(frame.Path)) continue;
+                    if (InitiallySelected(frame.Path)) selected.Add(frame.Path);
+                    else selected.Remove(frame.Path);
+                }
+                selected.UnionWith(routed.Lights.Where(InitiallySelected));
                 _initializing = true;
                 try
                 {
-                    _frames = _frames.Concat(routed.Lights.Select(LightChoice)).ToArray();
+                    _frames = _frames.Select(f => f.Path).Concat(routed.Lights).Select(LightChoice).ToArray();
                     FrameList.ItemsSource = _frames;
                     foreach (StackFrameChoice frame in _frames)
                         if (selected.Contains(frame.Path)) FrameList.SelectedItems.Add(frame);

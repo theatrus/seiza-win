@@ -192,6 +192,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private void SelectAll_Click(object sender, RoutedEventArgs e)
     {
         if (_skyAnalysis is not null) { SelectSkyPaths(_skyAnalysis.Sources.Keys.ToArray(), true); return; }
+        _manualSelections.UnionWith(_seestar.Keys);
         foreach (StackFrameChoice frame in _frames)
         {
             if (_skyAnalysis is not null && !_skyAnalysis.Sources.ContainsKey(frame.Path)) continue;
@@ -202,13 +203,18 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         }
     }
 
-    private void SelectNone_Click(object sender, RoutedEventArgs e) =>
+    private void SelectNone_Click(object sender, RoutedEventArgs e)
+    {
+        _manualSelections.UnionWith(_seestar.Keys);
         FrameList.SelectedItems.Clear();
+    }
 
     private void FrameList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_initializing)
         {
+            foreach (var item in e.AddedItems.Concat(e.RemovedItems).OfType<StackFrameChoice>())
+                if (_seestar.ContainsKey(item.Path)) _manualSelections.Add(item.Path);
             RefreshGroupsAndValidation();
             SyncSkySelection();
         }
@@ -357,6 +363,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         try
         {
             var choices = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _manualSelections.UnionWith(choices.Where(_seestar.ContainsKey));
             foreach (StackFrameChoice frame in _frames.Where(frame => choices.Contains(frame.Path)))
                 if (selected) { if (!FrameList.SelectedItems.Contains(frame)) FrameList.SelectedItems.Add(frame); }
                 else FrameList.SelectedItems.Remove(frame);

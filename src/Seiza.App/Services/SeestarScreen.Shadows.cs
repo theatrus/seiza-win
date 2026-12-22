@@ -198,7 +198,7 @@ internal static partial class SeestarScreen
         }
     }
 
-    private static bool HasEdgeShadow(List<(string Path, Exposure Light)> window, int at)
+    private static bool HasEdgeShadow(List<(string Path, Exposure Light)> window, int at, RegisteredFrame? frameMap)
     {
         var (path, light) = window[at];
         if (light.Field is not { Shadows.Edges: { Length: 4 } scores } field ||
@@ -234,9 +234,44 @@ internal static partial class SeestarScreen
             // Use the clearer quarter of the session so several affected
             // exposures in a row can still be distinguished from vignetting.
             float baseline = Math.Max(0, controls[count / 4]);
-            if (scores[side] >= baseline + .012f && adjacent >= baseline + .01f) return true;
+            if (scores[side] < baseline + .012f || adjacent < baseline + .01f) continue;
+            if (frameMap is not { Local: true } ||
+                EdgeRemainsAfterRegistration(frameMap.Difference, field.Columns, field.Rows, side)) return true;
         }
         return false;
+    }
+
+    // A mosaic can put a different part of a nebula on the same sensor
+    // edge. Compare the strongest residual in each strip after aligning
+    // the stars. Missing overlap is not evidence against an edge shadow.
+    internal static bool EdgeRemainsAfterRegistration(float[] residual, int w, int h, int side)
+    {
+        var (origin, along, inward, length) = side switch
+        {
+            0 => (0, 1, w, w),
+            1 => ((h - 1) * w, 1, -w, w),
+            2 => (0, w, 1, h),
+            _ => (w - 1, w, -1, h)
+        };
+        float total = 0;
+        int covered = 0;
+        for (int i = 4; i < length - 4; i++)
+        {
+            int p = origin + i * along;
+            float edge = float.NegativeInfinity, inside = float.NegativeInfinity;
+            for (int j = 0; j < 7; j++)
+            {
+                float a = residual[p + j * inward], b = residual[p + (j + 8) * inward];
+                if (!float.IsFinite(a) || !float.IsFinite(b)) continue;
+                edge = Math.Max(edge, a);
+                inside = Math.Max(inside, b);
+            }
+            if (!float.IsFinite(edge)) continue;
+            total += Math.Clamp(edge - inside, -3, 3);
+            covered++;
+        }
+        // Require half a noise scale of extra dimming across the strip.
+        return covered * 2 < length - 8 || total >= .5f * covered;
     }
 
     // Gaussian variances add. Starting from the fine pass, two and four

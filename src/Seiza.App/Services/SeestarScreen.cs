@@ -40,6 +40,15 @@ internal static partial class SeestarScreen
     internal static bool IsRejectFolder(string path) =>
         string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "reject", StringComparison.OrdinalIgnoreCase);
 
+    // Review compares lights within a folder, including renamed files
+    // without a session key. Adding a light invalidates that folder only.
+    internal static string[] ReviewPaths(IReadOnlyList<string> added, IEnumerable<string> previous)
+    {
+        var folders = added.Select(Path.GetDirectoryName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return added.Concat(previous.Where(p => folders.Contains(Path.GetDirectoryName(p))))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
     internal static Task<Dictionary<string, SeestarLight>> InspectAsync(
         IReadOnlyList<string> paths, IProgress<int>? progress, CancellationToken token) => Task.Run(() =>
     {
@@ -122,22 +131,26 @@ internal static partial class SeestarScreen
                         decision = decision with { MovingShadow = true };
                     else if (shadows.Broad)
                         decision = decision with { MultiscaleShadow = true };
-                    else if (HasEdgeShadow(window, at))
-                        decision = decision with { EdgeShadow = true };
-                    else if (shadows.Curve is { } curve && ConfirmCurve(window, at, curve))
-                        decision = decision with { CurveShadow = true };
                 }
-                result.Add(path, decision);
                 if (light.Field is Field measured && SessionSample.Create(path, light.Filter, measured) is { } sample)
                 {
                     samples.Add(sample);
-                    if (MeasureRegistered(sample, measured, window, decision.Select(true) &&
-                        !decision.MatchesSky && !decision.PersistentEdge, token) is { } frame)
+                    bool candidate = decision.Select(true) && !decision.MatchesSky && !decision.PersistentEdge;
+                    var frame = MeasureRegistered(sample, measured, window, candidate, token);
+                    if (candidate && measured.Shadows is { } evidence)
+                    {
+                        if (HasEdgeShadow(window, at, frame))
+                            decision = decision with { EdgeShadow = true };
+                        else if (evidence.Curve is { } curve && ConfirmCurve(window, at, curve))
+                            decision = decision with { CurveShadow = true };
+                    }
+                    if (frame != null)
                     {
                         registered.Add(frame);
                         if (registered.Count > pending + Radius) ConfirmNext();
                     }
                 }
+                result.Add(path, decision);
             }
             int next = 0;
             foreach (string path in folder.Order(StringComparer.OrdinalIgnoreCase))

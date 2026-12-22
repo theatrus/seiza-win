@@ -817,7 +817,10 @@ start deselected. **Include Seestar reject folders** restores those that pass
 the enabled quality checks. For 16-bit single-plane Seestar lights, the
 app checks for clusters of unusually dark patches before choosing a reference.
 It uses the stars to align exposures from the same folder and filter, checking
-up to 20 filenames on either side within the current import. Seiza clears
+up to 20 filenames on either side. Adding lights to the same folder
+rechecks previously imported Seestar lights there. Automatic selections
+can change as the comparison improves. Manual selections are preserved.
+Seiza clears
 the warning when every suspect patch repeats at the same sky position
 in at least two other exposures and moves enough on the sensor to distinguish
 it from a fixed obstruction. The check also requires nearby bright structure.
@@ -842,7 +845,9 @@ both sides. The **edge shadow** check can also catch branches along a
 border where only the inner sky is visible. It compares that border
 with the same side in at least six nearby exposures and requires a
 similar dip within a minute. It needs timestamped Seestar filenames
-and enough visible stars.
+and enough visible stars. For mosaics with partial overlap, Seiza checks
+whether the border still looks darker after aligning the sky. If less
+than half the border can be compared, the original edge check stands.
 
 The **curved branch** check fits a longer curve across interrupted
 shadows. It looks for dips along all three sections of the curve, a
@@ -881,8 +886,8 @@ default. A percentage beside a flagged file describes the local brightness
 drop, not how much of the image is covered. Dark nebulae can also trigger
 this check.
 
-**Exclude frames where the star field was lost** also starts on. Within
-one import, Seiza groups timestamped Seestar lights by folder, filename
+**Exclude frames where the star field was lost** also starts on.
+Seiza groups timestamped Seestar lights by folder, filename
 prefix (target, exposure and filter), header filter, grid size and night
 (noon to noon). It looks for several nearby frames with a sharp drop in
 star candidates compared with that night's median. A frame must have too
