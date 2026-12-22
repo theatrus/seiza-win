@@ -218,7 +218,8 @@ public sealed partial class MainPage : Page, IDisposable
                     result.Results.Select(item =>
                         $"{Path.GetFileName(item.OutputPath)}: " +
                         $"{item.AcceptedFrames} accepted, {item.RejectedFrames} rejected" +
-                        DescribeStackSnrInline(item.SnrAnalysis)));
+                        DescribeStackSnrInline(item.SnrAnalysis) +
+                        (item.RejectionWarning is string warning ? Environment.NewLine + warning : string.Empty)));
                 var content = new StackPanel { Spacing = 10 };
                 content.Children.Add(new TextBlock
                 {

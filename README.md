@@ -812,6 +812,95 @@ files directly inside that folder. Imports add to the current inputs, ignore
 duplicate paths, preserve selections, and report skipped entries. Existing
 viewer files prefill the workflows; importing here does not open viewer windows.
 
+In **Stack → Light frames**, Seestar exposures from a folder named `reject`
+start deselected. **Include Seestar reject folders** restores those that pass
+the enabled quality checks. For 16-bit single-plane Seestar lights, the
+app checks for clusters of unusually dark patches before choosing a reference.
+It uses the stars to align exposures from the same folder and filter, checking
+up to 20 filenames on either side within the current import. Seiza clears
+the warning when every suspect patch repeats at the same sky position
+in at least two other exposures and moves enough on the sensor to distinguish
+it from a fixed obstruction. The check also requires nearby bright structure.
+On dark exposures, Seiza also estimates noise from differences between
+adjacent sky tiles. For shadows below the usual 64-count floor, at least
+six tiles in a 3×3 patch must show a significant dip relative to both
+nearby sky and the frame background.
+
+If the local check finds no obstruction, Seiza also looks for a faint
+shadow that extends across at least 16 connected tiles. It smooths the
+image and checks for brighter sky on both sides of the shadow. These
+frames are labeled **Possible obstruction · extended shadow** and use
+the same obstruction checkbox.
+
+The **branch** check follows aligned dips across small gaps, allowing
+some curvature. The **moving shadow** check looks for fainter dips that
+move together across three consecutive exposures, relative to the stars.
+It needs timestamped Seestar filenames, matching capture settings and
+successful star registration. The **broad shadow** check smooths the
+image at two wider scales and looks for a long dip with brighter sky on
+both sides. The **edge shadow** check can also catch branches along a
+border where only the inner sky is visible. It compares that border
+with the same side in at least six nearby exposures and requires a
+similar dip within a minute. It needs timestamped Seestar filenames
+and enough visible stars.
+
+The **curved branch** check fits a longer curve across interrupted
+shadows. It looks for dips along all three sections of the curve, a
+similar pattern within a minute and at least three exposures within
+ten minutes where the path is mostly clear. It uses timestamped
+Seestar files with matching capture settings.
+
+The **registered shadow** check aligns nearby exposures by their
+stars and subtracts the shared sky background. On mosaics, it can
+use a partially overlapping region where at least three references
+cover each sampled tile. A candidate must also be visible in the
+exposure itself and supported by three other frames within a minute.
+All these warnings use the same obstruction checkbox. Short sequences,
+isolated shadows and areas with little overlap can still pass.
+
+**Exclude severe trails** looks for long, narrow bright streaks at any
+angle, even when the exposure has no shadow warning. Seiza checks that
+the line is continuous and brighter than the sky on both sides. Short,
+faint or interrupted trails can still pass. For frames with a suspected
+shadow and at least 32 star candidates, Seiza also checks for wider trails.
+For weaker warnings (under 10% contrast), Seiza can also clear a warning
+if every suspect tile is near or above the frame background and shows no
+substantial dimming against at least five registered exposures. This helps
+at mosaic edges where only part of the nearby sky overlaps. Neither check
+overrides the separate `reject` folder choice.
+
+**Persistent edge mark** identifies a small, shallow shadow confined to
+three adjacent tiles on the outermost row or column. Seiza clears the
+obstruction warning only if the mark stays fixed while the stars move by
+at least two tiles. The mark must recur in at least six other exposures
+within five minutes, including at least two on each side in time, and in
+at least 75% of nearby exposures from the same session. A wider shadow or
+another suspect area keeps the warning. Other selection rules still apply.
+**Exclude possible foreground obstructions** is on by
+default. A percentage beside a flagged file describes the local brightness
+drop, not how much of the image is covered. Dark nebulae can also trigger
+this check.
+
+**Exclude frames where the star field was lost** also starts on. Within
+one import, Seiza groups timestamped Seestar lights by folder, filename
+prefix (target, exposure and filter), header filter, grid size and night
+(noon to noon). It looks for several nearby frames with a sharp drop in
+star candidates compared with that night's median. A frame must have too
+few stars to align or show a large background shift and fail alignment
+with typical frames. Clouds, trees and tracking problems can all cause this
+warning. The list shows the candidate count and median, both capped at 80.
+
+**Exclude possible cloud or haze** starts on. Some frames can still align
+even when clouds obscure most of the field. When a group of frames has
+at most a quarter of the usual star count and the sky is at least twice
+as bright as usual, Seiza compares the same stars in registered exposures.
+It requires at least eight matched stars per comparison and at least two
+comparisons showing a drop of 40% or more. The percentage in the list is
+the remaining star signal relative to those reference frames. Other sources
+of sky glow and dimming can also cause this warning.
+Select individual frames to override any rule. **Select all** includes
+flagged frames too. No source files are moved.
+
 To build calibration masters without stacking lights, choose **Build masters**
 in the toolbar. Choose **Bias**,
 **Dark / dark-flat**, or **Flat**, select at least two compatible frames, then
@@ -841,7 +930,9 @@ selection alone. No files are modified. **Select all** restores the full
 light list.
 
 **Processing → Registration reference**
-contains reference selection; its first selected light remains the default.
+lets you choose a reference. Fixed-frame stacks default to the first selected
+light. Expanded mosaics of raw lights score up to 17 exposures spread across
+each group by default. You can also score every exposure or pick one manually.
 When headers or filenames identify multiple filters, separate outputs are enabled
 by default. **Review matches** opens evidence and **Done** returns to Stack.
 

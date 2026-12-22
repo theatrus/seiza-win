@@ -240,10 +240,57 @@ public sealed class MosaicStackingTests
                 new ImageStackCalibration());
             var batch = await ImageStackService.StackBatchAsync([new(new("all", null, inputs), request)], null);
             var result = Assert.Single(batch.Results);
-            Assert.Contains("starting with a.fits", result.CanvasNote);
+            Assert.Contains("Scored 4 candidate exposures", result.CanvasNote);
             Assert.Contains("sensor defects from 4 lights", result.CanvasNote);
             Assert.Null(request.Options.LearnedDefects);
             Assert.Equal("z.fits", Path.GetFileName(request.Inputs[0]));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public void HighRejectionShowsMostFrequentFailureOnlyAtThreshold()
+    {
+        ImageStackDisposition[] frames = [new("a", true, null), new("b", false, "low overlap"),
+            new("c", false, "few stars"), new("d", false, "few stars"), new("e", false, null)];
+        var result = new ImageStackResult("out", 1, 4, frames, StackSnrAnalyzer.Analyze([]), null);
+        Assert.Contains("few stars", result.RejectionWarning);
+        Assert.Null((result with { AcceptedFrames = 2 }).RejectionWarning);
+    }
+
+    [Fact]
+    public void SampleSpansLongSessionsAndBreaksTiesNearTheMiddle()
+    {
+        string[] inputs = Enumerable.Range(0, 307).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        string[] sample = ImageStackService.MosaicReferenceSample(inputs);
+        Assert.Equal(17, sample.Distinct().Count());
+        Assert.Equal("153", sample[0]);
+        Assert.Contains("0", sample);
+        Assert.Contains("306", sample);
+    }
+
+    [Fact]
+    public async Task DefaultMosaicAvoidsObstructedNewestLight()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string[] inputs = ["late.fits", "middle.fits", "early.fits"];
+            for (int i = 0; i < inputs.Length; i++)
+            {
+                inputs[i] = Path.Combine(directory, inputs[i]);
+                StackingOptionsNativeTests.WriteStarField(inputs[i], i, bayer: true, side: 512,
+                    captureTime: $"2026-12-12T0{3 - i}:00:00", obstructed: i == 0);
+            }
+            var request = new ImageStackRequest(inputs, Path.Combine(directory, "out.fits"),
+                new ImageStackOptions { CanvasMode = StackCanvasMode.Expanded, LearnDefects = false },
+                new ImageStackCalibration());
+            var batch = await ImageStackService.StackBatchAsync([new(new("all", null, inputs), request)], null);
+            var result = Assert.Single(batch.Results);
+            Assert.Contains("Scored 3 candidate exposures", result.CanvasNote);
+            Assert.DoesNotContain("Using late.fits", result.CanvasNote);
+            Assert.Equal(3, result.Dispositions.Count);
+            Assert.True(result.AcceptedFrames >= 2);
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

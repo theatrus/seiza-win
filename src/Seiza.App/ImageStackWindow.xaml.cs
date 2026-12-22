@@ -134,12 +134,14 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         try
         {
             StackInputRoutingResult routed = await StackInputRouting.RouteAsync(_sourcePaths, _routingCancellation.Token);
+            await ScreenSeestarAsync(routed, _routingCancellation.Token);
             if (_closed) return;
             _inputKind = routed.Kind;
             _initializing = true;
-            _frames = routed.Lights.Select(p => new StackFrameChoice(p, ImageStackFrameLabel.DisplayName(p, _browserRoot))).ToArray();
+            _frames = routed.Lights.Select(LightChoice).ToArray();
             FrameList.ItemsSource = _frames;
-            foreach (var frame in _frames) FrameList.SelectedItems.Add(frame);
+            foreach (var frame in _frames)
+                if (InitiallySelected(frame.Path)) FrameList.SelectedItems.Add(frame);
             _providedCalibration.AddRange(routed.Calibration);
             _filterNames = routed.Filters;
             if (_providedCalibration.Count > 0) CalibrationSourcePicker.SelectedIndex = 1;
@@ -406,6 +408,8 @@ public sealed partial class ImageStackWindow : Window, IDisposable
             string.Join("; ", _groups.Take(8).Select(group => $"{group.Title}: {group.Inputs.Count} lights")) +
             (_groups.Count > 8 ? "; …" : string.Empty) + ". Removing a connecting panel can split a sky field into separate outputs.";
         LightCountText.Text = _routing ? "Light frames: reading images…" : $"Light frames: {selected.Count} of {_frames.Length} selected";
+        IncludeReject.IsEnabled = ExcludeShadows.IsEnabled = ExcludeLost.IsEnabled =
+            ExcludeTrails.IsEnabled = ExcludeClouds.IsEnabled = _skyAnalysis is null && !_routing;
         SourceFoldersText.Text = string.Join(Environment.NewLine, _frames.Select(frame => Path.GetDirectoryName(frame.Path)).Distinct(StringComparer.OrdinalIgnoreCase));
         SourceFoldersExpander.Visibility = _frames.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         int outputCount = _groups.Count(group => group.Inputs.Count > 0);
@@ -438,7 +442,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 .ToArray();
             if (expanded)
                 choices = [new StackFrameChoice(string.Empty, _inputKind == StackInputKind.Panels
-                    ? "Central panel when solved (default)" : "Newest exposure (default)"), .. choices];
+                    ? "Central panel when solved (default)" : "Best of up to 17 sampled exposures (default)"), .. choices];
             var picker = new ComboBox
             {
                 ItemsSource = choices,
@@ -538,7 +542,7 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         CanvasModeHelpText.Text = expanded
             ? _inputKind == StackInputKind.Panels
                 ? "Use a central panel for three or more sky-solved panels. Otherwise use the newest exposure."
-                : "Combine overlapping fields. Use the newest exposure as the default reference."
+                : "Combine overlapping fields. By default, Seiza scores up to 17 exposures across the session to choose a reference."
             : "Align exposures to a reference frame.";
         SharedAlignmentToggle.IsEnabled = StackingCoreCapabilities.Current.SupportsReferenceImage &&
             (!expanded || SharedAlignmentToggle.IsOn);
@@ -549,6 +553,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                 ? "Shared fixed alignment is unavailable on an expanded canvas. Turn it off or clear the selected shared image."
                 : "Each output's channel reference anchors its expanding canvas and normalization. Shared fixed alignment is unavailable."
             : _sharedAlignmentHint;
+        AutomaticReferenceToggle.Header = expanded && _inputKind != StackInputKind.Panels
+            ? "Score all exposures instead of sampling"
+            : "Choose reference frames automatically";
         ReferencePanel.Visibility = AutomaticReferenceToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         SharedAlignmentPanel.Visibility = SharedAlignmentToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
         FooterHintText.Text = expanded

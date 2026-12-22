@@ -116,6 +116,15 @@
                                         <Button Grid.Column="1" Click="SelectAll_Click" Content="Select all" />
                                         <Button Grid.Column="2" Click="SelectNone_Click" Content="Deselect all" />
                                     </Grid>
+                                    <StackPanel x:Name="SeestarOptions" Visibility="Collapsed" Spacing="4">
+                                        <TextBlock x:Name="SeestarSummary" TextWrapping="Wrap" />
+                                        <CheckBox x:Name="IncludeReject" Content="Include Seestar reject folders" Click="SeestarSelection_Click" />
+                                        <CheckBox x:Name="ExcludeShadows" Content="Exclude possible foreground obstructions" IsChecked="True" Click="SeestarSelection_Click" />
+                                        <CheckBox x:Name="ExcludeLost" Content="Exclude frames where the star field was lost" IsChecked="True" Click="SeestarSelection_Click" />
+                                        <CheckBox x:Name="ExcludeTrails" Content="Exclude severe trails" IsChecked="True" Click="SeestarSelection_Click" />
+                                        <CheckBox x:Name="ExcludeClouds" Content="Exclude possible cloud or haze" IsChecked="True" Click="SeestarSelection_Click" />
+                                        <TextBlock Text="You can override these choices in the list. Dark nebulae can also trigger the obstruction check." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
                                     <TextBox x:Name="QualityFilter" Visibility="Collapsed" MaxLength="80"
                                              Header="Review filter for untagged lights" PlaceholderText="Optional, e.g. Ha" />
                                     <Button x:Name="ReviewQualityButton" Content="Review frame quality" Click="ReviewQuality_Click" IsEnabled="False" Visibility="Collapsed" />

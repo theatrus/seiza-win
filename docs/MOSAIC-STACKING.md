@@ -245,10 +245,13 @@ Open **Stack** and choose **Stacking mode** at the top:
   panels or preserves a dithered stack's outer edges. Panels can connect through
   other panels and differ in rotation. For three or more prestacked panels
   with sky coordinates, Windows sorts full paths and moves a central panel
-  to the front of each filter group. For raw lights, smaller groups or
-  incomplete sky coordinates, the newest light anchors the geometry
-  and photometric scale by default. Choose a different reference or enable
-  reference scoring in Processing to override it. With an override, remaining lights follow
+  to the front of each filter group. Smaller or unsolved prestacked groups
+  start with the newest panel. For raw lights, Seiza scores up to 17 exposures
+  evenly spaced through each group's capture order. This reduces the risk of
+  anchoring the mosaic on an obstructed last exposure. If scoring fails,
+  Seiza tries a middle exposure and reports the fallback in the summary.
+  Under **Processing → Registration reference**, pick a specific frame or
+  enable **Score all exposures instead of sampling**. Remaining lights follow
   capture-time order, with undated images last. Each light is integrated once.
   The default minimum overlap becomes 5%. Custom overlap values are retained
   when switching modes.

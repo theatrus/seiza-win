@@ -815,7 +815,24 @@ internal sealed record ImageStackResult(
     StackAlignmentReferenceSelection? ReferenceSelection = null,
     string? CanvasNote = null,
     IReadOnlyList<MosaicResidualCell?>? SensorRegions = null,
-    MosaicCoverage? Coverage = null);
+    MosaicCoverage? Coverage = null)
+{
+    public string? RejectionWarning
+    {
+        get
+        {
+            if (RejectedFrames < 4 || RejectedFrames < 4L * AcceptedFrames) return null;
+            string? reason = Dispositions.Where(frame => !frame.Accepted)
+                .Select(frame => frame.Reason)
+                .Where(reason => !string.IsNullOrWhiteSpace(reason))
+                .GroupBy(reason => reason, StringComparer.Ordinal)
+                .MaxBy(group => group.Count())?.Key;
+            return "At least 80% of frames were rejected." +
+                (reason is null ? string.Empty : $"{Environment.NewLine}Reported reason: {reason}") +
+                $"{Environment.NewLine}If alignment failed, check field overlap and try a clear exposure under Processing → Registration reference.";
+        }
+    }
+}
 
 internal sealed record ImageStackBatchResult(IReadOnlyList<ImageStackResult> Results)
 {

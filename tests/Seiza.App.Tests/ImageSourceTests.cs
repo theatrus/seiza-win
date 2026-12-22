@@ -22,6 +22,34 @@ public sealed partial class ImageSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task SeestarScreensRawLightsIndependentlyOfTheRejectFolder()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(_root, "ReJeCt")).FullName;
+        string clear = Path.Combine(folder, "clear.fit");
+        string branch = Path.Combine(_root, "edge.fit");
+        string both = Path.Combine(folder, "both.fit");
+        string other = Path.Combine(folder, "other.fit");
+        string[] cards = ["CREATOR = 'ZWO Seestar S30 Pro'"];
+        static ushort Sky(int x, int y) => (ushort)((x % 47 == 0 && y % 43 == 0) ? 60000 : 2000 + x / 4 + y / 8);
+        static ushort Shadow(int x, int y) => x >= 460 && y is >= 100 and < 180 ? (ushort)1600 : Sky(x, y);
+        CalibrationParityFixtures.WriteFrame(clear, 500, 600, Sky, extraCards: cards);
+        CalibrationParityFixtures.WriteFrame(branch, 500, 600, Shadow, extraCards: cards);
+        CalibrationParityFixtures.WriteFrame(both, 500, 600, Shadow, extraCards: cards);
+        CalibrationParityFixtures.WriteFrame(other, 500, 600, Shadow);
+
+        var results = await SeestarScreen.InspectAsync([clear, branch, both, other], null, CancellationToken.None);
+        Assert.False(results.ContainsKey(other));
+        Assert.False(results[clear].Select());
+        Assert.NotNull(results[clear].Shadow);
+        Assert.True(results[clear].Select(includeReject: true));
+        Assert.False(results[branch].Select());
+        Assert.True(results[branch].Select(excludeShadows: false));
+        Assert.False(results[both].Select(includeReject: true));
+        Assert.False(results[both].Select(excludeShadows: false));
+        Assert.True(results[both].Select(includeReject: true, excludeShadows: false));
+    }
+
+    [Fact]
     public void HeaderReaderKeepsCommentaryMarkersAndInvalidatesChangedFiles()
     {
         string path = Frame("image_Ha", "OIII"); byte[] original = File.ReadAllBytes(path);

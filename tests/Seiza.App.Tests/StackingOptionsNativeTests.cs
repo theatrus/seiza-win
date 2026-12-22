@@ -222,7 +222,7 @@ public sealed class StackingOptionsNativeTests
         public void Report(ImageStackReintegrationProgress value) => reports.Add(value);
     }
 
-    internal static void WriteStarField(string path, int frame, bool bayer, int side = 256, double noiseRange = 40, string? captureTime = null)
+    internal static void WriteStarField(string path, int frame, bool bayer, int side = 256, double noiseRange = 40, string? captureTime = null, bool obstructed = false)
     {
         const int headerBytes = 2880;
         int dataBytes = side * side * sizeof(float);
@@ -264,6 +264,7 @@ public sealed class StackingOptionsNativeTests
                 double value = 1000 + x * 0.05 + y * 0.03 + (noise.NextDouble() - 0.5) * noiseRange;
                 foreach ((double starX, double starY, double peak) in stars)
                 {
+                    if (obstructed && starY > side / 4) continue;
                     double dx = x - starX - frame * 0.35;
                     double dy = y - starY + frame * 0.2;
                     value += peak * Math.Exp(-(dx * dx + dy * dy) / 5.12);

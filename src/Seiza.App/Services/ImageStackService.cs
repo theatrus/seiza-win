@@ -36,6 +36,18 @@ internal static partial class ImageStackService
         return order.RootElement.EnumerateArray().Select(index => paths[index.GetInt32()]).ToArray();
     }
 
+    // Bound full-frame reads on long nights. Put the middle first so ties
+    // don't systematically favor either end of the observing window.
+    internal static string[] MosaicReferenceSample(IReadOnlyList<string> ordered)
+    {
+        int count = Math.Min(17, ordered.Count);
+        if (count < 2) return ordered.ToArray();
+        return Enumerable.Range(0, count)
+            .OrderBy(i => Math.Abs(2 * i - (count - 1)))
+            .Select(i => ordered[(int)((long)i * (ordered.Count - 1) / (count - 1))])
+            .ToArray();
+    }
+
     public static async Task<ImageStackBatchResult> StackBatchAsync(
         IReadOnlyList<ImageStackJob> jobs,
         IProgress<ImageStackProgress>? progress,
@@ -114,6 +126,7 @@ internal static partial class ImageStackService
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        string referenceNote = string.Empty;
         if (request.Options.CanvasMode == StackCanvasMode.Expanded)
         {
             progress?.Invoke(new ImageStackProgress(ImageStackProgressPhase.Preparing,
@@ -128,7 +141,27 @@ internal static partial class ImageStackService
             options.LearnDefects = options.LearnDefects && paths.Length >= 3 &&
                 request.LibraryPlan is null && request.Calibration.DarkPath is null;
             request = request with { Inputs = paths, Options = options };
-            if (request.MosaicReferencePath is string anchor)
+            string? anchor = request.MosaicReferencePath;
+            if (anchor is null && !request.PrestackedPanels && paths.Length > 1)
+            {
+                string[] sample = MosaicReferenceSample(paths);
+                progress?.Invoke(new ImageStackProgress(ImageStackProgressPhase.Preparing,
+                    $"Choosing a mosaic reference from {sample.Length} exposures…", 0, paths.Length, 0, 0));
+                try
+                {
+                    anchor = (await StackReferenceService.ChooseAsync(sample, cancellationToken)
+                        .ConfigureAwait(false)).ReferencePath;
+                    referenceNote = $"Scored {sample.Length} candidate exposures. ";
+                }
+                catch (SeizaCoreException)
+                {
+                    // Scoring can fail on sparse fields that still register.
+                    cancellationToken.ThrowIfCancellationRequested();
+                    anchor = sample[0];
+                    referenceNote = "Reference scoring failed. Tried a middle exposure. ";
+                }
+            }
+            if (anchor is not null)
                 request = request with { Inputs = request.InputsStartingWith(Path.GetFullPath(anchor)) };
         }
         progress?.Invoke(new ImageStackProgress(
@@ -355,9 +388,7 @@ internal static partial class ImageStackService
                     session.CanvasNote is string note
                         ? $"{note} " +
                           (mosaicScratch is null ? string.Empty : "Final integration ran with overlap matching enabled. ") +
-                          (request.MosaicReferencePath is null && !request.PrestackedPanels
-                              ? $"Newest first, starting with {Path.GetFileName(orderedInputs[0])}. "
-                              : $"Using {Path.GetFileName(orderedInputs[0])} as the mosaic reference. ") +
+                          referenceNote + $"Using {Path.GetFileName(orderedInputs[0])} as the mosaic reference. " +
                           (preparedOptions.LearnedDefects is JsonElement map
                               ? $"Learned {map.GetProperty("pixels").GetArrayLength():N0} sensor defects from {map.GetProperty("frames").GetInt32()} lights."
                               : "Defect learning off.")
