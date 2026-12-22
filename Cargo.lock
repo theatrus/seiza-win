@@ -427,8 +427,8 @@ dependencies = [
  "compression-core",
  "flate2",
  "memchr",
- "zstd 0.14.5",
- "zstd-safe 8.4.0",
+ "zstd",
+ "zstd-safe",
 ]
 
 [[package]]
@@ -1292,12 +1292,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "integer-encoding"
-version = "3.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8bb03732005da905c88227371639bf1ad885cc712789c011c31c5fb3ab3ccf02"
-
-[[package]]
 name = "ipnet"
 version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1741,6 +1735,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-bigint"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93e7820bc0a80a0238e650327316f929ba18d5be054b647490a3a6a339f3e7c0"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "num-complex"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1764,7 +1768,7 @@ version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
 dependencies = [
- "num-bigint",
+ "num-bigint 0.4.8",
  "num-integer",
  "num-traits",
 ]
@@ -1912,15 +1916,6 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "ordered-float"
-version = "3.9.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1e1c390732d15f1d48471625cd92d154e66db2c56645e29a9cd26f4699f72dc"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
-name = "ordered-float"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab"
@@ -1985,31 +1980,23 @@ dependencies = [
 
 [[package]]
 name = "parquet"
-version = "57.3.3"
+version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0e2e41167a6280b89c982901f276394e8fd17158cc913b7784401a129e16a5c"
+checksum = "6701f0dd63f5ee23a0f1f2865ff76825c301759d6ab649e3e5686cc32d066957"
 dependencies = [
  "ahash",
  "bytes",
  "chrono",
  "half",
- "hashbrown 0.16.1",
- "num-bigint",
+ "hashbrown 0.17.2",
+ "num-bigint 0.5.1",
  "num-integer",
  "num-traits",
- "paste",
  "seq-macro",
  "snap",
- "thrift",
  "twox-hash",
- "zstd 0.13.6",
+ "zstd",
 ]
-
-[[package]]
-name = "paste"
-version = "1.0.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pastey"
@@ -2631,9 +2618,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.72.8"
+version = "0.73.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c80dd6c82d07ce6c4a217c9b9d77b75549de2ef0a6ec3698040f1f77b7ee7c50"
+checksum = "6a9ee3bdff85068332951970750f2169ebaf80c75cc06b63affe0bba856707e1"
 dependencies = [
  "bytes",
  "directories",
@@ -2659,7 +2646,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
- "zstd 0.14.5",
+ "zstd",
 ]
 
 [[package]]
@@ -2679,10 +2666,11 @@ dependencies = [
 
 [[package]]
 name = "seiza-analysis"
-version = "0.32.0"
+version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ffc4c44868c00e75496e451cae4e147a0d1e4f80e01f6f359528e4e7284dc63"
+checksum = "4f3799b84d0767046f4bd2636ce8a3d73b75829376ff08fedc1de0750c873fe4"
 dependencies = [
+ "seiza-calibration",
  "seiza-core",
  "seiza-fits",
  "seiza-image-io",
@@ -2697,9 +2685,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-background"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3206f9dfc6a38c83598fc559d8b8a60d8f99fd9ae4eaa1631393a16cb5f08d2d"
+checksum = "925ea4f9370f42161e9eb00ec36d28b2145294058d5f90ed9269b1a57cb34482"
 dependencies = [
  "multiversion",
  "rayon",
@@ -2710,15 +2698,15 @@ dependencies = [
 
 [[package]]
 name = "seiza-cabi"
-version = "0.72.8"
+version = "0.73.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43554eeb06a9f0e31283677d89bda350265e1e24d406440d775e4ce6c2c987a4"
+checksum = "8e43e7e960aac3980049452b99a059830b2a5f4f261913627ec1e1d808edb37c"
 dependencies = [
  "cbindgen",
  "image",
  "schemars",
  "seiza",
- "seiza-analysis 0.32.0",
+ "seiza-analysis 0.35.0",
  "seiza-background",
  "seiza-calibration",
  "seiza-compose",
@@ -2748,9 +2736,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-calibration"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c8cbf715da854934669cdcab39960e3edf4b8ff51cd5790fac341d2f9c4bf7a"
+checksum = "cebdcbc6fc5f22ecd62f49afe44cd06e377502c5b8ed99877b636a600f5d5eea"
 dependencies = [
  "chrono",
  "nalgebra",
@@ -2766,9 +2754,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-compose"
-version = "0.20.0"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "591aa175c7415e59e9562330c9a615d39ef424ea12aafac96468b387f4ee9c5e"
+checksum = "d2b9655730eeec91cc6e5126485f9dfb0e65448d800a1241d791ce649619ee17"
 dependencies = [
  "bytemuck",
  "half",
@@ -2792,9 +2780,9 @@ checksum = "6e17c1f787b013062ec36e7684424b11d791ebdfcfcabd1e1f010142904f0790"
 
 [[package]]
 name = "seiza-deconvolution"
-version = "0.3.6"
+version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1947617605593361a07d9896255cd3dd8d3f64cc6ec3f741c4c27541a236dc64"
+checksum = "86c68e56fb48c999d58edcffd94b174632b849ebc56001922feab626969a173e"
 dependencies = [
  "multiversion",
  "rayon",
@@ -2839,9 +2827,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-fits"
-version = "0.15.0"
+version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9e6f3f79e6d451061f88a0fcda644f7a742b79c9256f90cbae0e4f827d2d2bd"
+checksum = "3c5b98306ff3c7973642b8fc0f1c28e46f5853c2009f7df886c13ab25bc37737"
 dependencies = [
  "flate2",
  "memmap2",
@@ -2880,9 +2868,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-model"
-version = "0.29.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dad7db9d2f12c33126c217845d78ec3a0c6b69bbf56bcb76e2c4ca36d82db9ac"
+checksum = "ffbd38800c45589f6e0a5a8a2c47eec1b5358b92951c0196aff24ef90cf1e079"
 dependencies = [
  "directories",
  "half",
@@ -2907,9 +2895,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-parallax"
-version = "0.43.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64acd9c0ae5fb9422a82ada5c25de05cc5207d0b49088762e90c97805395981e"
+checksum = "696ed86e47753a2ae4c95599ed8f5ba3fdf94d26c392bf9b96b6d73d2fa2cbd2"
 dependencies = [
  "ab_glyph",
  "image",
@@ -2926,9 +2914,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-pipeline"
-version = "0.28.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cac5adbb918c1122a7a26e09f7eb02f439fcb49c1f8c4bb95929ee97678451d7"
+checksum = "258b56780883b0bc0324fdb3777c9971ea393c7b09b887e718a1f55c860f8bdc"
 dependencies = [
  "rayon",
  "seiza-calibration",
@@ -2964,9 +2952,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-satellites"
-version = "0.30.0"
+version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac73d55726feb904bf13ba6e35c722bce05c64ce68f2fefd38e71c763cf133e1"
+checksum = "4f71fb61afa13a8680cfeac9ad4b3c2a59c8e1e9eda9842abd785f40b5ddd487"
 dependencies = [
  "directories",
  "fs2",
@@ -2996,9 +2984,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stacking"
-version = "0.84.0"
+version = "0.86.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f140a890a838c07f3b4766f4f90450134be1f4b5fc1f0bae7b4eb8b95dbb130e"
+checksum = "b935252e69c8ce7d972b133f07f4136d76b57a4b6317f564067e0033b2e0d058"
 dependencies = [
  "bytemuck",
  "fs2",
@@ -3030,14 +3018,14 @@ dependencies = [
  "thiserror",
  "wgpu",
  "windows 0.62.2",
- "zstd 0.14.5",
+ "zstd",
 ]
 
 [[package]]
 name = "seiza-stars"
-version = "0.7.7"
+version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "daab3d9efe6463b7d84ecf306ef35d4d10b5a641b8d112f60382cf1726f07019"
+checksum = "bf75e19e0f9d0559e54102ae115506d4ae64b0fe37a27068b06d54aa9dd03986"
 dependencies = [
  "nalgebra",
  "rayon",
@@ -3047,18 +3035,18 @@ dependencies = [
 
 [[package]]
 name = "seiza-stats"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c8186b69bfb28834e39261d8caa00f07059d26ddf0712888e80d73a573ee9c6"
+checksum = "073ed356258869dddb263e81809f1d9f9e99d12e80944832396b25dd3519c224"
 dependencies = [
  "bytemuck",
 ]
 
 [[package]]
 name = "seiza-stretch"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77b6444bff30a9d21637bfb9ff204ddcbe6947aef8a9c47261a926abd18a9e76"
+checksum = "5375a529b04b6d5ea14be6aa600bdefb03865a678a6c5fd616c6e214ac5e18b5"
 dependencies = [
  "rayon",
  "seiza-stats",
@@ -3093,7 +3081,7 @@ dependencies = [
  "sha3",
  "tempfile",
  "thiserror",
- "zstd 0.14.5",
+ "zstd",
 ]
 
 [[package]]
@@ -3480,18 +3468,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "thrift"
-version = "0.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f650151e44bb59950b3adf32de0064813d1148f34f4884b7f5b539f29596859"
-dependencies = [
- "byteorder",
- "integer-encoding",
- "ordered-float 3.9.2",
- "uuid",
-]
-
-[[package]]
 name = "tiff"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3785,16 +3761,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
-name = "uuid"
-version = "1.29.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
-dependencies = [
- "js-sys",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4074,7 +4040,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-metal",
  "objc2-quartz-core",
- "ordered-float 5.5.1",
+ "ordered-float",
  "profiling",
  "range-alloc",
  "raw-window-handle",
@@ -4705,29 +4671,11 @@ dependencies = [
 
 [[package]]
 name = "zstd"
-version = "0.13.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
-dependencies = [
- "zstd-safe 7.4.2",
-]
-
-[[package]]
-name = "zstd"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
 dependencies = [
- "zstd-safe 8.4.0",
-]
-
-[[package]]
-name = "zstd-safe"
-version = "7.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
-dependencies = [
- "zstd-sys",
+ "zstd-safe",
 ]
 
 [[package]]

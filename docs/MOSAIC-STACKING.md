@@ -154,6 +154,12 @@ step in image units across at least 16 qualifying positions. Sky structure,
 noise and rejection boundaries can affect it. It does not isolate the
 background solver's fit error or detect seams at constant depth.
 
+When a panel starts with fewer than 30 matched star pairs, Seiza can retry
+the shared lens fit once with another exposure of that pointing. The anchor
+stays fixed. The replacement must have more detected stars and pass the
+same fit checks. The planning notes name both exposures. If the fit still
+fails, Seiza keeps the original plan without the shared correction.
+
 Expand **Lens fit by sensor region** under **Details** when Core
 supplies regional statistics. The nine cells follow detector storage order.
 In each cell, a panel start needs 12 or more retained star pairs to qualify.
