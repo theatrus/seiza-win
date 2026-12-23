@@ -480,6 +480,15 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         }
     }
 
+    /// <summary>Switches the setup to an expanded mosaic, unless frames are being added or stacked.</summary>
+    internal void SelectExpandedMosaic()
+    {
+        if (_running || _closed) return;
+        CanvasModePicker.SelectedItem = CanvasModePicker.Items
+            .OfType<ComboBoxItem>()
+            .First(item => item.Tag as string == "Expanded");
+    }
+
     private void CanvasMode_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_initializing) return;

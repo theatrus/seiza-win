@@ -34,7 +34,8 @@ Requires Windows 11 24H2 or newer on x64. See [installation and signed updates](
 
 1. Choose **Stack…** in the toolbar. Use **Add frames**
    to choose FITS/XISF images, a folder, or a TXT/CSV image list. An open collection
-   prefills the inputs.
+   prefills the inputs. For a mosaic, you can instead choose **Mosaic…** on the
+   opening screen; it opens the same window with **Expanded mosaic** selected.
 2. On **Stack**, keep **Fixed reference** for one field, or choose
    **Expanded mosaic** for overlapping fields. Lights are selected for you;
    calibration files in a mixed collection are matched automatically.

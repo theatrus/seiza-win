@@ -179,16 +179,24 @@ public sealed partial class MainPage : Page, IDisposable
         window.Activate();
     }
 
-    private async void StackImages_Click(object sender, RoutedEventArgs e)
+    private async void StackImages_Click(object sender, RoutedEventArgs e) =>
+        await ShowStackWindowAsync(expandedMosaic: false);
+
+    private async void Mosaic_Click(object sender, RoutedEventArgs e) =>
+        await ShowStackWindowAsync(expandedMosaic: true);
+
+    private async Task ShowStackWindowAsync(bool expandedMosaic)
     {
         if (_stackWindow is not null)
         {
+            if (expandedMosaic) _stackWindow.SelectExpandedMosaic();
             _stackWindow.Activate();
             return;
         }
 
         string[] paths = GetStackableBrowserPaths().ToArray();
         var window = new ImageStackWindow(paths, _browserRoot);
+        if (expandedMosaic) window.SelectExpandedMosaic();
         _stackWindow = window;
         UpdateVisualState();
         window.Activate();
@@ -1871,6 +1879,7 @@ public sealed partial class MainPage : Page, IDisposable
         ImageBrowserButton.IsEnabled = CanBrowseImages;
         StackImagesButton.IsEnabled =
             _stackWindow is not null || (!_isScanningFolder && !ViewModel.IsLoading);
+        WelcomeMosaicButton.IsEnabled = StackImagesButton.IsEnabled;
         BuildMastersButton.IsEnabled =
             _masterWindow is not null || (!_isScanningFolder && !ViewModel.IsLoading);
         ToolTipService.SetToolTip(StackImagesButton, "Stack light frames; add images, a folder, or an image list");
