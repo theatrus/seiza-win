@@ -1,0 +1,62 @@
+name: Push signing smoke test
+
+# Exercise the existing Azure Artifact Signing OIDC setup after a merge to
+# main without cutting a release. The release environment matches the
+# federated credential subject `repo:theatrus/seiza-win:environment:release`.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  sign-smoke:
+    name: Sign and verify a test executable
+    runs-on: windows-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (code signing)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign the test executable
+        uses: azure/trusted-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\tools\signing-smoke\target.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify the signature and publisher
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature -LiteralPath 'tools\signing-smoke\target.exe'
+          $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($sig.Status -ne 'Valid') {
+            throw "Signature status is $($sig.Status): $($sig.StatusMessage)"
+          }
+          if (-not $sig.TimeStamperCertificate) {
+            throw "The executable signature has no timestamp."
+          }
+          if ($sig.SignerCertificate.Subject -notmatch 'StackFoundry LLC') {
+            throw "Unexpected signer: $($sig.SignerCertificate.Subject)"
+          }
+
+      - name: Upload the signed test executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: push-signing-smoke-signed
+          path: tools/signing-smoke/target.exe
+          retention-days: 7
+          if-no-files-found: error

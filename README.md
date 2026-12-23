@@ -1017,7 +1017,13 @@ administrator approval because this is an all-users installation.
 System requirements are Windows 11 24H2 or newer on an x64 computer. The MSI
 and bundled first-party binaries are Authenticode signed by StackFoundry LLC.
 The in-app updater also uses independent Ed25519 signatures to verify its feed
-and MSI download.
+and MSI download. To check the installer signature before running it:
+
+```powershell
+Get-AuthenticodeSignature .\seiza-0.11.4-windows-x86_64.msi | Format-List Status, SignerCertificate
+```
+
+A `Valid` status confirms the signature and timestamp.
 
 Check for signed updates automatically or on demand from **More > Check for
 updates** or **Settings > Check now**, then download, verify, and open an
