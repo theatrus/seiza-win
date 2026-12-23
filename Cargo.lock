@@ -2618,9 +2618,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.73.1"
+version = "0.73.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a9ee3bdff85068332951970750f2169ebaf80c75cc06b63affe0bba856707e1"
+checksum = "131bb39a0e0a5a018e4e2cb96b12e63a5a309ee5fcbfe9b4bbd78695b47946d0"
 dependencies = [
  "bytes",
  "directories",
@@ -2666,10 +2666,12 @@ dependencies = [
 
 [[package]]
 name = "seiza-analysis"
-version = "0.35.0"
+version = "0.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f3799b84d0767046f4bd2636ce8a3d73b75829376ff08fedc1de0750c873fe4"
+checksum = "a345940f820d1b6082cadc4a5911965f2df09223cb9fae5e8a7505036f20a5ab"
 dependencies = [
+ "chrono",
+ "rayon",
  "seiza-calibration",
  "seiza-core",
  "seiza-fits",
@@ -2698,15 +2700,15 @@ dependencies = [
 
 [[package]]
 name = "seiza-cabi"
-version = "0.73.1"
+version = "0.73.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e43e7e960aac3980049452b99a059830b2a5f4f261913627ec1e1d808edb37c"
+checksum = "a66d06875a4975b439eb3541faf69b4268c27b9c3a2df650164372569b2f45eb"
 dependencies = [
  "cbindgen",
  "image",
  "schemars",
  "seiza",
- "seiza-analysis 0.35.0",
+ "seiza-analysis 0.36.0",
  "seiza-background",
  "seiza-calibration",
  "seiza-compose",
@@ -2754,9 +2756,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-compose"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2b9655730eeec91cc6e5126485f9dfb0e65448d800a1241d791ce649619ee17"
+checksum = "b64008e7ce936ec4604f84773b97f6ec05307b9afa7cf8f02b3d065bcabb5509"
 dependencies = [
  "bytemuck",
  "half",
@@ -2780,9 +2782,9 @@ checksum = "6e17c1f787b013062ec36e7684424b11d791ebdfcfcabd1e1f010142904f0790"
 
 [[package]]
 name = "seiza-deconvolution"
-version = "0.3.7"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86c68e56fb48c999d58edcffd94b174632b849ebc56001922feab626969a173e"
+checksum = "c7d1340fba9b7a6d1104ebee43df24581933b01896b31fabb6fa0ed9a5285d93"
 dependencies = [
  "multiversion",
  "rayon",
@@ -2868,9 +2870,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-model"
-version = "0.31.0"
+version = "0.33.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ffbd38800c45589f6e0a5a8a2c47eec1b5358b92951c0196aff24ef90cf1e079"
+checksum = "2fd4b5eab912c1f63f63a18e53d86f33903b25be8cc9c536ea8e7518a77e73ac"
 dependencies = [
  "directories",
  "half",
@@ -2895,9 +2897,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-parallax"
-version = "0.44.0"
+version = "0.45.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "696ed86e47753a2ae4c95599ed8f5ba3fdf94d26c392bf9b96b6d73d2fa2cbd2"
+checksum = "15b280e72a3d5453be5a3c02209682689409ba6268b592af722002e7b00b935d"
 dependencies = [
  "ab_glyph",
  "image",
@@ -2914,9 +2916,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-pipeline"
-version = "0.30.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "258b56780883b0bc0324fdb3777c9971ea393c7b09b887e718a1f55c860f8bdc"
+checksum = "88cab19d2ece0a10f6f5d68dd6e1015ec5750d423730df4d2c536e334002a3cb"
 dependencies = [
  "rayon",
  "seiza-calibration",
@@ -2984,9 +2986,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stacking"
-version = "0.86.0"
+version = "0.87.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b935252e69c8ce7d972b133f07f4136d76b57a4b6317f564067e0033b2e0d058"
+checksum = "d4059844e16be348585675b9d859f909fb1cb34252e46c0fa71846c46ded5a70"
 dependencies = [
  "bytemuck",
  "fs2",
@@ -3023,9 +3025,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stars"
-version = "0.7.8"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf75e19e0f9d0559e54102ae115506d4ae64b0fe37a27068b06d54aa9dd03986"
+checksum = "0a843811cecc07146e7214e1bdf91058d1903fc90c2f7d42b431b68ab1d937ea"
 dependencies = [
  "nalgebra",
  "rayon",

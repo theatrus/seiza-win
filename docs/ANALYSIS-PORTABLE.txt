@@ -28,7 +28,7 @@ To remove it, close the app and delete the extracted folder. Saved reports
 and the installed application remain.
 
 CORE
-Seiza/C ABI 0.73.1 uses published analysis 0.35.0 for frame quality.
+Seiza/C ABI 0.73.3 uses published analysis 0.36.0 for frame quality.
 Only project reports use the local analysis 0.31.0 observer patch.
 The packaged seiza-build-info.json records the compiled native revision.
 The local progress/cancellation patch is described in ANALYSIS-PATCH.md and
