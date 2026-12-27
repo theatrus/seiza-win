@@ -2140,6 +2140,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quick-xml"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "quinn"
 version = "0.11.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2618,9 +2627,9 @@ dependencies = [
 
 [[package]]
 name = "seiza"
-version = "0.73.3"
+version = "0.73.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "131bb39a0e0a5a018e4e2cb96b12e63a5a309ee5fcbfe9b4bbd78695b47946d0"
+checksum = "4b8b1579b3d9b54e836f81f7e5844e037f33d57c6838144d28b9cc24013a9f5c"
 dependencies = [
  "bytes",
  "directories",
@@ -2666,9 +2675,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-analysis"
-version = "0.36.0"
+version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a345940f820d1b6082cadc4a5911965f2df09223cb9fae5e8a7505036f20a5ab"
+checksum = "206132a488f7b0360fca459a3279cdc4010cb5a971859fa9e969a9f497f8099c"
 dependencies = [
  "chrono",
  "rayon",
@@ -2700,15 +2709,15 @@ dependencies = [
 
 [[package]]
 name = "seiza-cabi"
-version = "0.73.3"
+version = "0.73.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a66d06875a4975b439eb3541faf69b4268c27b9c3a2df650164372569b2f45eb"
+checksum = "942ee279f1bdce4949263e11831e6ecafa4f160b99d2f8183ce0b5adfc860f2c"
 dependencies = [
  "cbindgen",
  "image",
  "schemars",
  "seiza",
- "seiza-analysis 0.36.0",
+ "seiza-analysis 0.37.0",
  "seiza-background",
  "seiza-calibration",
  "seiza-compose",
@@ -2756,9 +2765,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-compose"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b64008e7ce936ec4604f84773b97f6ec05307b9afa7cf8f02b3d065bcabb5509"
+checksum = "6a250c644cd40d6a2212b3b13384496e813af02c092153dee7655f7c17faea8d"
 dependencies = [
  "bytemuck",
  "half",
@@ -2870,9 +2879,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-model"
-version = "0.33.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2fd4b5eab912c1f63f63a18e53d86f33903b25be8cc9c536ea8e7518a77e73ac"
+checksum = "ed9ed452d8025fcaf3e43c84c81b50b7d336861cdb2d96d51e79a131e2af3fc4"
 dependencies = [
  "directories",
  "half",
@@ -2916,9 +2925,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-pipeline"
-version = "0.31.0"
+version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88cab19d2ece0a10f6f5d68dd6e1015ec5750d423730df4d2c536e334002a3cb"
+checksum = "d423aee6ce6bcb50dbcc5808493e7c5e4bfe38db1ec4e8127785e69e96440642"
 dependencies = [
  "rayon",
  "seiza-calibration",
@@ -2986,9 +2995,9 @@ dependencies = [
 
 [[package]]
 name = "seiza-stacking"
-version = "0.87.0"
+version = "0.88.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4059844e16be348585675b9d859f909fb1cb34252e46c0fa71846c46ded5a70"
+checksum = "1dc8d9d2a75177728b122730844f4414aac4a3cb8fec93fef4ab085bfc55df6e"
 dependencies = [
  "bytemuck",
  "fs2",
@@ -2998,7 +3007,7 @@ dependencies = [
  "objc2-metal",
  "pollster",
  "postcard",
- "quick-xml",
+ "quick-xml 0.42.0",
  "rayon",
  "rustfft",
  "same-file",
@@ -3060,7 +3069,7 @@ dependencies = [
 name = "seiza-thumbnail-provider"
 version = "0.1.0"
 dependencies = [
- "quick-xml",
+ "quick-xml 0.43.0",
  "seiza-fits",
  "seiza-xisf",
  "windows 0.101.0",
@@ -3075,7 +3084,7 @@ checksum = "ec5a9505ff1e8b78a1801a0968913ecda2569d473237fe5d6691ca5343775fae"
 dependencies = [
  "flate2",
  "lz4_flex",
- "quick-xml",
+ "quick-xml 0.42.0",
  "rayon",
  "seiza-fits",
  "sha1",
@@ -3451,18 +3460,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3510,9 +3519,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "libc",
@@ -3520,7 +3529,7 @@ dependencies = [
  "pin-project-lite",
  "socket2",
  "tokio-macros",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
