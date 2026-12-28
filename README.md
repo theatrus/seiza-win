@@ -8,9 +8,9 @@ a finished image into a camera tour with depth, motion, and titles. Seiza pairs
 a WinUI 3 interface and GPU-backed viewport with the shared
 [Seiza](https://github.com/theatrus/seiza) Rust imaging core.
 
-[Download Seiza Desktop for Windows 0.11.5 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.11.5/seiza-0.11.5-windows-x86_64.msi)
-· [0.11.5 release notes](docs/releases/v0.11.5.md)
-· [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.5/SHA256SUMS.txt)
+[Download Seiza Desktop for Windows 0.11.6 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.11.6/seiza-0.11.6-windows-x86_64.msi)
+· [0.11.6 release notes](docs/releases/v0.11.6.md)
+· [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.6/SHA256SUMS.txt)
 · [Previous versions](https://github.com/theatrus/seiza-win/releases)
 
 [Seiza Desktop website](https://seiza.fyi/#desktop-downloads) · [Desktop release notes](https://seiza.fyi/releases) · [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
@@ -174,6 +174,12 @@ camera and tour controls, encoder availability and export limits.
 The current build uses Seiza/C ABI 0.73.3, stacking 0.87.0, Parallax
 0.45.0 and image-io 0.20.0 from published crates. Frame review uses
 the shared quality checks in seiza-analysis 0.36.0.
+
+## New in 0.11.6
+
+Expanded mosaics put every filter on one canvas, so the outputs line up pixel
+for pixel. Seiza also checks the light that anchors a mosaic, and tries others
+when it leaves many lights out. See the [0.11.6 release notes](docs/releases/v0.11.6.md).
 
 ## New in 0.11.5
 
@@ -1010,8 +1016,8 @@ remaining macOS and Windows integration work.
 
 ## Install
 
-Download the [Seiza Desktop for Windows (0.11.5 x64 MSI)](https://github.com/theatrus/seiza-win/releases/download/v0.11.5/seiza-0.11.5-windows-x86_64.msi).
-Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.5/SHA256SUMS.txt)
+Download the [Seiza Desktop for Windows (0.11.6 x64 MSI)](https://github.com/theatrus/seiza-win/releases/download/v0.11.6/seiza-0.11.6-windows-x86_64.msi).
+Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.6/SHA256SUMS.txt)
 are published beside it. The installer places Seiza in
 `Program Files\Seiza for Windows` for every user, adds a shared **Seiza** shortcut to the Start menu, and registers `.fit`, `.fits`, `.fts`, and `.xisf` with Windows
 Default Apps. It also installs native Explorer thumbnail and Preview Pane
@@ -1087,7 +1093,7 @@ Build the self-contained all-users WiX MSI:
 ```powershell
 dotnet build packaging\windows\Seiza.App.wixproj `
   -c Release `
-  -p:SeizaVersion=0.11.5
+  -p:SeizaVersion=0.11.6
 ```
 
 The installer is written to `dist`. See the
