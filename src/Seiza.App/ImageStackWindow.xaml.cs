@@ -542,12 +542,20 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         MosaicGradientHelp.Text = MosaicGradientToggle.IsEnabled
             ? "Correct a consistent brightness slope along an edge. Compare with this off when checking faint nebulosity."
             : "Inactive. Gradient correction requires panel background matching.";
+        SharedCanvasToggle.IsEnabled = CanShareMosaicCanvas();
+        SharedCanvasHelp.Text = SharedCanvasToggle.IsEnabled
+            ? "Plan one canvas from every filter's lights, so the outputs have the same size and line up pixel for pixel. Planning reads every light once more."
+            : !StackingCoreCapabilities.Current.SupportsSharedMosaicCanvas
+                ? "Inactive. Update Seiza to plan one canvas for several filters."
+                : SelectedTag(CalibrationSourcePicker) == "Automatic"
+                    ? "Inactive. With graded per-light calibration each filter plans its own canvas."
+                    : "Inactive. Only one output is planned for this part of the sky.";
         MosaicOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         CanvasLimitBox.Visibility = AutoCanvasLimitToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         CanvasModeHelpText.Text = expanded
             ? _inputKind == StackInputKind.Panels
                 ? "Use a central panel for three or more sky-solved panels. Otherwise use the newest exposure."
-                : "Combine overlapping fields. Use the newest exposure as the default reference."
+                : "Combine overlapping fields. The newest exposure is the default reference; another light replaces it when it cannot connect the panels."
             : "Align exposures to a reference frame.";
         SharedAlignmentToggle.IsEnabled = StackingCoreCapabilities.Current.SupportsReferenceImage &&
             (!expanded || SharedAlignmentToggle.IsOn);
@@ -556,7 +564,9 @@ public sealed partial class ImageStackWindow : Window, IDisposable
         SharedAlignmentAvailabilityText.Text = expanded
             ? SharedAlignmentToggle.IsOn
                 ? "Shared fixed alignment is unavailable on an expanded canvas. Turn it off or clear the selected shared image."
-                : "Each output's channel reference anchors its expanding canvas and normalization. Shared fixed alignment is unavailable."
+                : SharesMosaicCanvas()
+                    ? "Filters share one expanding canvas. Each output's channel reference anchors its own normalization. Shared fixed alignment is unavailable."
+                    : "Each output's channel reference anchors its expanding canvas and normalization. Shared fixed alignment is unavailable."
             : _sharedAlignmentHint;
         ReferencePanel.Visibility = AutomaticReferenceToggle.IsOn ? Visibility.Collapsed : Visibility.Visible;
         SharedAlignmentPanel.Visibility = SharedAlignmentToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
@@ -679,6 +689,16 @@ public sealed partial class ImageStackWindow : Window, IDisposable
     private bool CanMatchMosaicBackgrounds() =>
         SelectedTag(CanvasModePicker) == "Expanded" && RemoveTransientsToggle.IsOn &&
         SelectedTag(NormalizationPicker) is "Global" or "LocalBackground";
+
+    // Outputs of one sky field can share a canvas. Without sky grouping the
+    // selected lights are one mosaic, so every filter output can.
+    private bool CanShareMosaicCanvas() =>
+        SelectedTag(CanvasModePicker) == "Expanded" &&
+        StackingCoreCapabilities.Current.SupportsSharedMosaicCanvas &&
+        SelectedTag(CalibrationSourcePicker) != "Automatic" &&
+        _groups.GroupBy(group => group.CanvasKey ?? string.Empty, StringComparer.Ordinal).Any(field => field.Count() > 1);
+
+    private bool SharesMosaicCanvas() => SharedCanvasToggle.IsOn && CanShareMosaicCanvas();
 
     private bool CanLearnMosaicDefects(bool automaticCalibration) =>
         !automaticCalibration && _calibration.DarkPath is null && _inputKind != StackInputKind.Panels;
@@ -1039,6 +1059,12 @@ public sealed partial class ImageStackWindow : Window, IDisposable
                         PrestackedPanels = _inputKind == StackInputKind.Panels,
                         MosaicReferencePath = expanded && chosenReference is not null
                             ? orderedInputs.FirstOrDefault(path => LiveStackPath.Equals(path, chosenReference))
+                            : null,
+                        // A scored reference may be replaced when it cannot connect the mosaic.
+                        MosaicReferencePinned = expanded && chosenReference is not null && !AutomaticReferenceToggle.IsOn &&
+                            orderedInputs.Any(path => LiveStackPath.Equals(path, chosenReference)),
+                        SharedCanvasKey = expanded && libraryPlan is null && SharesMosaicCanvas()
+                            ? group.CanvasKey ?? string.Empty
                             : null,
                         AlignmentReferencePath = alignmentReference,
                         ChannelReferenceCandidates = alignmentReference is not null && AutomaticReferenceToggle.IsOn &&

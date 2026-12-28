@@ -233,6 +233,18 @@ public sealed partial class MainPage : Page, IDisposable
                     Text = outputs,
                     TextWrapping = TextWrapping.Wrap,
                 });
+                // A replaced anchor or many unplaced lights must not hide in the details.
+                foreach (ImageStackResult item in result.Results.Where(item => item.MosaicWarning is not null))
+                {
+                    content.Children.Add(new InfoBar
+                    {
+                        IsOpen = true,
+                        IsClosable = false,
+                        Severity = InfoBarSeverity.Warning,
+                        Title = result.Results.Count > 1 ? Path.GetFileName(item.OutputPath) : null,
+                        Message = item.MosaicWarning,
+                    });
+                }
                 ImageStackResult? chartResult = result.Results.Count == 1
                     ? result.Results[0]
                     : null;

@@ -78,19 +78,27 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <StackPanel Spacing="2">
+                                    <TextBlock x:Name="SharedCanvasLabel" Text="Put every filter on one canvas" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock x:Name="SharedCanvasHelp" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="SharedCanvasToggle" Grid.Column="1" VerticalAlignment="Center"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=SharedCanvasLabel}"
+                                    IsOn="True" Toggled="Options_Changed" />
+                                <StackPanel Grid.Row="1" Spacing="2">
                                     <TextBlock x:Name="MosaicBackgroundLabel" Text="Match panel backgrounds in overlaps" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                                     <TextBlock x:Name="MosaicBackgroundHelp" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
-                                <ToggleSwitch x:Name="MosaicBackgroundToggle" Grid.Column="1" VerticalAlignment="Center"
+                                <ToggleSwitch x:Name="MosaicBackgroundToggle" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center"
                                     AutomationProperties.LabeledBy="{Binding ElementName=MosaicBackgroundLabel}"
                                     IsOn="True" Toggled="Options_Changed" />
-                                <StackPanel Grid.Row="1" Spacing="2">
+                                <StackPanel Grid.Row="2" Spacing="2">
                                     <TextBlock x:Name="MosaicGradientLabel" Text="Correct broad edge gradients" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                                     <TextBlock x:Name="MosaicGradientHelp" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
-                                <ToggleSwitch x:Name="MosaicGradientToggle" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center"
+                                <ToggleSwitch x:Name="MosaicGradientToggle" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center"
                                     AutomationProperties.LabeledBy="{Binding ElementName=MosaicGradientLabel}"
                                     IsOn="True" Toggled="Options_Changed" />
                             </Grid>
@@ -431,7 +439,7 @@
                                 <TextBlock Text="Uses groups of at least three raw lights without a master dark or per-light calibration. Turn off for undithered exposures." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ToggleSwitch x:Name="AutoCanvasLimitToggle" Header="Automatic canvas memory limit" IsOn="True" Toggled="Options_Changed" />
                                 <NumberBox x:Name="CanvasLimitBox" Header="Maximum canvas (million samples, pixels × channels)" Visibility="Collapsed" Minimum="1" Maximum="1024" SmallChange="16" Value="256" ValueChanged="Options_ValueChanged" />
-                                <TextBlock Text="Seiza sizes the canvas from the aligned panels. The automatic limit budgets up to 75% of available memory at about 40 bytes per sample. RGB uses three samples per pixel." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="Seiza sizes the canvas from the aligned panels. The automatic limit budgets up to 75% of available memory at about 40 bytes per sample, or 60 when filters share a canvas, because the next filter is placed before the previous one is released. RGB uses three samples per pixel." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <TextBlock Text="Disconnected lights are reported. Bayer drizzle and shared fixed alignment are unavailable on expanded canvases." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                             <NumberBox x:Name="RegistrationRmsBox" Header="Maximum registration RMS (pixels)" Minimum="0.01" Maximum="100" SmallChange="0.1" Value="2" ValueChanged="Options_ValueChanged" />

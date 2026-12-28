@@ -173,7 +173,13 @@ internal sealed class ImageStackOptions
         }
     }
 
-    public string ToJson()
+    public string ToJson() => ToJson(gpuAccumulator: true);
+
+    /// <param name="gpuAccumulator">
+    /// False keeps the running stack in main memory while the other passes
+    /// may still use the GPU.
+    /// </param>
+    internal string ToJson(bool gpuAccumulator)
     {
         if (ValidationMessage is string message)
         {
@@ -218,7 +224,8 @@ internal sealed class ImageStackOptions
                 StackDemosaic.Mhc => "mhc",
                 StackDemosaic.Bilinear => "bilinear",
                 _ => null,
-            }, LearnedDefects, UseGpu && !TraceGpu && GpuMemoryMib is null ? null : GpuPayload(),
+            }, LearnedDefects, UseGpu && !TraceGpu && GpuMemoryMib is null && gpuAccumulator ? null
+                : GpuPayload() with { Accumulator = gpuAccumulator ? null : false },
             MatchMosaicBackgrounds, CorrectMosaicGradient);
         return JsonSerializer.Serialize(
             payload,
@@ -474,6 +481,12 @@ internal sealed record ImageStackGroup(
     IReadOnlyList<string> Inputs)
 {
     public string? FieldTitle { get; init; }
+    /// <summary>
+    /// Outputs with the same key cover one connected patch of sky, so their
+    /// expanded mosaics can share a canvas. Null when nothing separated the
+    /// lights by sky position: every output of the batch is then one mosaic.
+    /// </summary>
+    public string? CanvasKey { get; init; }
     public string Title => FieldTitle is null ? Filter?.Title ?? (Id == "all" ? "All frames" : "Other")
         : Filter is null ? FieldTitle : $"{FieldTitle} · {Filter.Title}";
     public string FilenameSuffix => FieldTitle is null ? Filter?.FilenameSuffix ?? "Other"
@@ -566,6 +579,20 @@ internal sealed record ImageStackRequest(
     /// <summary>Explicit mosaic anchor. Other lights retain their capture-time order.</summary>
     public string? MosaicReferencePath { get; init; }
     /// <summary>
+    /// The person picked <see cref="MosaicReferencePath"/>. A reference chosen
+    /// by default or by scoring may be replaced when it cannot connect the
+    /// mosaic; a picked one is kept and its shortfall reported instead. On a
+    /// shared canvas only picked references can anchor the geometry, the first
+    /// filter's first.
+    /// </summary>
+    public bool MosaicReferencePinned { get; init; }
+    /// <summary>
+    /// Expanded stacks of one batch with the same key are planned on one
+    /// canvas, so their outputs share dimensions and pixel positions. Null
+    /// plans this stack on its own canvas.
+    /// </summary>
+    public string? SharedCanvasKey { get; init; }
+    /// <summary>
     /// Optional geometry-only image shared by channel stacks. It is never
     /// included implicitly or used to select calibration/normalization.
     /// </summary>
@@ -639,6 +666,18 @@ internal static class ImageStackValidation
              !request.Inputs.Any(path => LiveStackPath.Equals(path, anchor))))
         {
             throw new ArgumentException("Choose a mosaic reference from this stack's light frames.", nameof(request));
+        }
+        if (request.MosaicReferencePinned && request.MosaicReferencePath is null)
+        {
+            throw new ArgumentException("A chosen mosaic reference needs its light frame.", nameof(request));
+        }
+        if (request.SharedCanvasKey is not null && request.Options.CanvasMode != StackCanvasMode.Expanded)
+        {
+            throw new ArgumentException("Only expanded mosaics can share a canvas.", nameof(request));
+        }
+        if (request.SharedCanvasKey is not null && request.LibraryPlan is not null)
+        {
+            throw new ArgumentException("A shared mosaic canvas cannot use graded per-light calibration.", nameof(request));
         }
         if (request.Inputs.Count < 2)
         {
@@ -815,7 +854,14 @@ internal sealed record ImageStackResult(
     StackAlignmentReferenceSelection? ReferenceSelection = null,
     string? CanvasNote = null,
     IReadOnlyList<MosaicResidualCell?>? SensorRegions = null,
-    MosaicCoverage? Coverage = null);
+    MosaicCoverage? Coverage = null)
+{
+    /// <summary>
+    /// Something about the mosaic the person should see without opening the
+    /// details: a replaced anchor, or a large share of lights left out.
+    /// </summary>
+    public string? MosaicWarning { get; init; }
+}
 
 internal sealed record ImageStackBatchResult(IReadOnlyList<ImageStackResult> Results)
 {
@@ -878,7 +924,8 @@ internal sealed record StackOptionsPayload(
 internal sealed record StackGpuPayload(
     [property: JsonPropertyName("enabled")] bool Enabled,
     [property: JsonPropertyName("trace"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Trace = false,
-    [property: JsonPropertyName("memory_bytes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ulong? MemoryBytes = null);
+    [property: JsonPropertyName("memory_bytes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ulong? MemoryBytes = null,
+    [property: JsonPropertyName("accumulator"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Accumulator = null);
 
 internal sealed record StackCosmeticPayload(
     [property: JsonPropertyName("low_sigma")] double LowSigma,

@@ -8,7 +8,8 @@ internal sealed record StackingCoreCapabilities(
     bool SupportsReferenceImage,
     bool SupportsReferenceImageCandidates,
     bool SupportsExpandedCanvas = false,
-    bool SupportsGpuResume = false)
+    bool SupportsGpuResume = false,
+    bool SupportsSharedMosaicCanvas = false)
 {
     private static readonly Lazy<StackingCoreCapabilities> Detected = new(Detect);
 
@@ -24,6 +25,12 @@ internal sealed record StackingCoreCapabilities(
     {
         if (!SupportsExpandedCanvas)
             throw new SeizaCoreException("The installed Seiza core does not support expanded mosaic canvases. Update Seiza to core 0.40.1 or later.");
+    }
+
+    public void RequireSharedMosaicCanvas()
+    {
+        if (!SupportsSharedMosaicCanvas)
+            throw new SeizaCoreException("The installed Seiza core cannot plan one mosaic canvas for several filters. Update Seiza, or turn off the shared mosaic canvas.");
     }
 
     public void RequireReferenceImage(bool needsFallback = false)
@@ -56,7 +63,9 @@ internal sealed record StackingCoreCapabilities(
                 NativeLibrary.TryGetExport(library, "seiza_live_stacker_open_fits_expanding", out _) &&
                 NativeLibrary.TryGetExport(library, "seiza_live_stacker_expansion_planning_notes_json", out _) &&
                 NativeLibrary.TryGetExport(library, "seiza_live_stacker_expanded_lens_json", out _),
-                NativeLibrary.TryGetExport(library, "seiza_live_stacker_open_context_with_gpu", out _));
+                NativeLibrary.TryGetExport(library, "seiza_live_stacker_open_context_with_gpu", out _),
+                NativeLibrary.TryGetExport(library, "seiza_live_stacker_open_fits_joint_canvas", out _) &&
+                NativeLibrary.TryGetExport(library, "seiza_live_stacker_open_fits_on_canvas", out _));
         }
         finally
         {

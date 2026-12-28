@@ -146,6 +146,21 @@ internal static partial class NativeMethods
         double darkExposureSeconds, string optionsJson, nuint maximumCanvasMegasamples,
         SafeCancelSignalHandle cancel, out nint error);
 
+    // Plans the union of several filters' lights and starts one of them on
+    // it. The first channel's first light anchors the geometry.
+    [LibraryImport(LibraryName, EntryPoint = "seiza_live_stacker_open_fits_joint_canvas", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint OpenLiveStackerJointCanvas(
+        string channelsJson, nuint channel, string optionsJson, nuint maximumCanvasMegasamples,
+        SafeCancelSignalHandle cancel, out nint error);
+
+    // Starts another filter on a live expanded stack's grid. The source is
+    // borrowed for the call and never modified.
+    [LibraryImport(LibraryName, EntryPoint = "seiza_live_stacker_open_fits_on_canvas", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint OpenLiveStackerOnCanvas(
+        nint canvas, string pathsJson, string? biasPath, string? darkPath, string? flatPath,
+        double darkExposureSeconds, string optionsJson,
+        SafeCancelSignalHandle cancel, out nint error);
+
     [LibraryImport(LibraryName, EntryPoint = "seiza_live_stacker_expansion_planning_notes_json")]
     internal static partial nint GetStackExpansionNotesJson(nint stacker, out nint error);
 
