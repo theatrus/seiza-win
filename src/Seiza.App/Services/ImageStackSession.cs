@@ -34,24 +34,38 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
     public string? SelectedReferencePath { get; }
     public StackAlignmentReferenceSelection? ReferenceSelection { get; }
     public string? CanvasNote { get; private init; }
+    /// <summary>What mosaic planning left out, in the core's own words.</summary>
+    public IReadOnlyList<string> PlanningNotes { get; private init; } = [];
+    /// <summary>
+    /// On a shared canvas, how many of this stack's own lights could not be
+    /// registered or matched in brightness and will be rejected when pushed.
+    /// </summary>
+    public int UnplacedOnSharedCanvas { get; private init; }
+    // The core hands its notes on to a stack opened on this one's canvas.
+    private int NativeNoteCount { get; init; }
+    public int CanvasWidth { get; private init; }
+    public int CanvasHeight { get; private init; }
     public IReadOnlyList<MosaicResidualCell?>? SensorRegions { get; private init; }
 
-    internal static int AutomaticCanvasLimit(ulong availableBytes)
+    // A shared canvas keeps the finished filter's stack open while the next
+    // filter is placed on its grid, so half a canvas more is budgeted. A CPU
+    // run on a 188-million-sample canvas peaked at 4.9 GB shared, 4.3 GB not.
+    internal static int AutomaticCanvasLimit(ulong availableBytes, bool sharedCanvas = false)
     {
         // Reserve a quarter for the OS, other applications and non-canvas buffers.
-        const ulong bytesPerMillionSamples = 40_000_000;
+        ulong bytesPerMillionSamples = sharedCanvas ? 60_000_000UL : 40_000_000UL;
         ulong limit = (availableBytes - availableBytes / 4) / bytesPerMillionSamples;
         if (limit == 0)
             throw new SeizaCoreException("Too little memory is available to plan a mosaic. Free memory and try again.");
         return (int)Math.Min(limit, 1024UL);
     }
 
-    private static int CurrentCanvasLimit()
+    private static int CurrentCanvasLimit(bool sharedCanvas = false)
     {
         var status = new NativeMethods.MemoryStatusEx { Length = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
         if (!OperatingSystem.IsWindows() || NativeMethods.GlobalMemoryStatusEx(ref status) == 0)
             throw new SeizaCoreException("Could not check available memory. Set a manual canvas limit under Registration and memory limits.");
-        return AutomaticCanvasLimit(Math.Min(status.AvailablePhysical, status.AvailablePageFile));
+        return AutomaticCanvasLimit(Math.Min(status.AvailablePhysical, status.AvailablePageFile), sharedCanvas);
     }
 
     /// <summary>Plans a mosaic from all selected lights; no light is integrated implicitly.</summary>
@@ -94,37 +108,176 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
                 masters.BiasPath, masters.DarkPath, masters.FlatPath, masters.DarkExposureSeconds,
                 configurationJson, limit, signal, out error);
             // Own native allocations before observing cancellation, including cancelled opens.
-            var handle = new SafeLiveStackerHandle(rawHandle);
-            try
-            {
-                Exception? failure = error == 0 ? null : NativeString.TakeError(error, "Could not plan the mosaic canvas.");
-                cancellationToken.ThrowIfCancellationRequested();
-                if (handle.IsInvalid) throw failure ?? new SeizaCoreException("Could not plan the mosaic canvas.");
-                LiveStackNativeState state = ReadState(handle);
-                if (state.AcceptedFrames != 0 || state.RejectedFrames != 0)
-                    throw new SeizaCoreException("Seiza returned a nonempty mosaic plan.");
-                nint notesJson = NativeMethods.GetStackExpansionNotesJson(handle.DangerousGetHandle(), out error);
-                if (notesJson == 0) throw NativeString.TakeError(error, "Could not read mosaic planning notes.");
-                FreeUnexpectedError(error);
-                string[] notes = JsonSerializer.Deserialize(NativeString.TakeOwned(notesJson, "Invalid mosaic notes."),
-                    SeizaJsonSerializerContext.Default.StringArray) ?? [];
-                nint lensJson = NativeMethods.GetStackExpandedLensJson(handle.DangerousGetHandle(), out error);
-                if (lensJson == 0) throw NativeString.TakeError(error, "Could not read mosaic lens information.");
-                FreeUnexpectedError(error);
-                using JsonDocument lens = JsonDocument.Parse(NativeString.TakeOwned(lensJson, "Invalid mosaic lens information."));
-                string lensNote = lens.RootElement.ValueKind == JsonValueKind.Null ? string.Empty
-                    : FormattableString.Invariant($" Lens correction: {lens.RootElement.GetProperty("largestShiftPixels").GetDouble():0.##} sensor pixels maximum shift.");
-                string summary = $"Expanded mosaic canvas: {state.Width:N0} × {state.Height:N0}, {state.Channels} channel(s)." + lensNote;
-                if (notes.Length > 0) summary += " " + string.Join(" ", notes);
-                cancellationToken.ThrowIfCancellationRequested();
-                return new ImageStackSession(handle, fullPaths[0])
-                {
-                    CanvasNote = summary,
-                    SensorRegions = MosaicResidualCell.ReadGrid(lens.RootElement),
-                };
-            }
-            catch { handle.Dispose(); throw; }
+            return AdoptPlannedCanvas(new SafeLiveStackerHandle(rawHandle), error, fullPaths[0], cancellationToken);
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Plans one canvas over every filter's lights and starts an empty stack
+    /// for <paramref name="channel"/> on it. The first channel's first light
+    /// anchors the geometry; each channel's first light anchors its own
+    /// brightness. Other filters join with <see cref="OpenOnCanvasAsync"/>.
+    /// </summary>
+    public static Task<ImageStackSession> OpenJointCanvasAsync(
+        IReadOnlyList<MosaicCanvasChannel> channels, int channel, ImageStackOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfNegative(channel);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(channel, channels.Count);
+        if (options.CanvasMode != StackCanvasMode.Expanded)
+            throw new ArgumentException("Choose an expanded canvas.", nameof(options));
+        var prepared = channels.Select(item =>
+        {
+            ArgumentNullException.ThrowIfNull(item);
+            if (item.Paths.Count == 0) throw new ArgumentException("Every filter on a shared canvas needs lights.", nameof(channels));
+            return (Paths: item.Paths.Select(Path.GetFullPath).ToArray(), Masters: NativeCalibration.From(item.Calibration));
+        }).ToArray();
+        string[] allPaths = prepared.SelectMany(item => item.Paths).ToArray();
+        if (allPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != allPaths.Length)
+            throw new ArgumentException("Mosaic lights must be distinct across filters.", nameof(channels));
+        string anchorPath = prepared[channel].Paths[0];
+        bool matching = MatchesPanelBackgrounds(options);
+        string channelsJson = MosaicCanvasChannel.ToJson(prepared.Select(item =>
+            (item.Paths, item.Masters.BiasPath, item.Masters.DarkPath, item.Masters.FlatPath, item.Masters.DarkExposureSeconds)));
+        string configurationJson = SharedCanvasJson(options);
+        int? manualLimit = options.MaximumCanvasMegasamples;
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            StackingCoreCapabilities.Current.RequireExpandedCanvas();
+            StackingCoreCapabilities.Current.RequireSharedMosaicCanvas();
+            nuint limit = checked((nuint)(manualLimit ?? CurrentCanvasLimit(sharedCanvas: channels.Count > 1)));
+            using var signal = new SafeCancelSignalHandle(NativeMethods.CreateCancelSignal());
+            if (signal.IsInvalid) throw new SeizaCoreException("Could not create the mosaic cancellation signal.");
+            using var registration = cancellationToken.UnsafeRegister(
+                static value => ((SafeCancelSignalHandle)value!).Cancel(), signal);
+            nint rawHandle = NativeMethods.OpenLiveStackerJointCanvas(
+                channelsJson, checked((nuint)channel), configurationJson, limit, signal, out nint error);
+            return AdoptPlannedCanvas(new SafeLiveStackerHandle(rawHandle), error, anchorPath, cancellationToken, matching);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Starts an empty stack for another filter on this stack's canvas. The
+    /// grid, panel geometry and lens correction are reused and never grow;
+    /// nothing integrated here is copied. The first light anchors the new
+    /// filter's brightness and must register, or the open fails. This stack
+    /// is only read, but must stay open until the call returns.
+    /// </summary>
+    public async Task<ImageStackSession> OpenOnCanvasAsync(
+        IReadOnlyList<string> paths, ImageStackOptions options, ImageStackCalibration calibration,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(calibration);
+        if (paths.Count < 2) throw new ArgumentException("Choose at least two mosaic lights.", nameof(paths));
+        if (options.CanvasMode != StackCanvasMode.Expanded)
+            throw new ArgumentException("Choose an expanded canvas.", nameof(options));
+        string[] fullPaths = paths.Select(Path.GetFullPath).ToArray();
+        if (fullPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != fullPaths.Length)
+            throw new ArgumentException("Mosaic lights must be distinct.", nameof(paths));
+        string configurationJson = SharedCanvasJson(options);
+        string pathsJson = JsonSerializer.Serialize(fullPaths, SeizaJsonSerializerContext.Default.StringArray);
+        NativeCalibration masters = NativeCalibration.From(calibration);
+        bool matching = MatchesPanelBackgrounds(options);
+        StackingCoreCapabilities.Current.RequireSharedMosaicCanvas();
+        using var signal = new SafeCancelSignalHandle(NativeMethods.CreateCancelSignal());
+        if (signal.IsInvalid) throw new SeizaCoreException("Could not create the mosaic cancellation signal.");
+        using var registration = cancellationToken.UnsafeRegister(
+            static value => ((SafeCancelSignalHandle)value!).Cancel(), signal);
+        return await RunAsync(source =>
+        {
+            nint rawHandle = NativeMethods.OpenLiveStackerOnCanvas(source.DangerousGetHandle(), pathsJson,
+                masters.BiasPath, masters.DarkPath, masters.FlatPath, masters.DarkExposureSeconds,
+                configurationJson, signal, out nint error);
+            return AdoptPlannedCanvas(new SafeLiveStackerHandle(rawHandle), error, fullPaths[0], cancellationToken, matching, NativeNoteCount);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Core 0.73.3 panics when it places lights of a megasample or more while
+    // any stack accumulates on the GPU: the prepared pixels stay there. Stacks
+    // on a shared canvas accumulate in main memory; the GPU still detects,
+    // resamples and integrates.
+    private static string SharedCanvasJson(ImageStackOptions options) => options.ToJson(gpuAccumulator: false);
+
+    private const string UnplacedLightsNote = " channel lights could not register or normalize on the shared canvas";
+
+    /// <summary>
+    /// The notes that apply to a stack: those of its canvas and its own, but
+    /// not the count of lights the filter before it could not place.
+    /// </summary>
+    internal static (string[] Notes, int Unplaced) OwnNotes(IReadOnlyList<string> native, int inherited)
+    {
+        int unplaced = 0;
+        var notes = new List<string>(native.Count);
+        for (int index = 0; index < native.Count; index++)
+        {
+            int end = native[index].IndexOf(UnplacedLightsNote, StringComparison.Ordinal);
+            if (end > 0)
+            {
+                if (index < inherited) continue;
+                if (int.TryParse(native[index].AsSpan(0, end), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out int count)) unplaced = count;
+            }
+            notes.Add(native[index]);
+        }
+        return (notes.ToArray(), unplaced);
+    }
+
+    private static bool MatchesPanelBackgrounds(ImageStackOptions options) =>
+        options.MatchMosaicBackgrounds && options.Normalization != StackNormalizationMode.None;
+
+    /// <summary>Wraps a freshly planned, still empty expanded stack, or releases it.</summary>
+    /// <param name="sharedCanvasMatchesBackgrounds">
+    /// A shared canvas is planned without normalization, so the planner always
+    /// notes that panel background matching is off. The filter stacked on it
+    /// applies its own setting; drop the note when that setting is on.
+    /// </param>
+    /// <param name="inheritedNotes">How many native notes came from the source stack.</param>
+    private static ImageStackSession AdoptPlannedCanvas(
+        SafeLiveStackerHandle handle, nint error, string anchorPath, CancellationToken cancellationToken,
+        bool sharedCanvasMatchesBackgrounds = false, int inheritedNotes = 0)
+    {
+        try
+        {
+            Exception? failure = error == 0 ? null : NativeString.TakeError(error, "Could not plan the mosaic canvas.");
+            cancellationToken.ThrowIfCancellationRequested();
+            if (handle.IsInvalid) throw failure ?? new SeizaCoreException("Could not plan the mosaic canvas.");
+            LiveStackNativeState state = ReadState(handle);
+            if (state.AcceptedFrames != 0 || state.RejectedFrames != 0)
+                throw new SeizaCoreException("Seiza returned a nonempty mosaic plan.");
+            nint notesJson = NativeMethods.GetStackExpansionNotesJson(handle.DangerousGetHandle(), out error);
+            if (notesJson == 0) throw NativeString.TakeError(error, "Could not read mosaic planning notes.");
+            FreeUnexpectedError(error);
+            string[] native = JsonSerializer.Deserialize(NativeString.TakeOwned(notesJson, "Invalid mosaic notes."),
+                SeizaJsonSerializerContext.Default.StringArray) ?? [];
+            (string[] notes, int unplaced) = OwnNotes(native, inheritedNotes);
+            if (sharedCanvasMatchesBackgrounds)
+                notes = notes.Where(note => !note.StartsWith("Panel background matching is off", StringComparison.Ordinal)).ToArray();
+            nint lensJson = NativeMethods.GetStackExpandedLensJson(handle.DangerousGetHandle(), out error);
+            if (lensJson == 0) throw NativeString.TakeError(error, "Could not read mosaic lens information.");
+            FreeUnexpectedError(error);
+            using JsonDocument lens = JsonDocument.Parse(NativeString.TakeOwned(lensJson, "Invalid mosaic lens information."));
+            string lensNote = lens.RootElement.ValueKind == JsonValueKind.Null ? string.Empty
+                : FormattableString.Invariant($" Lens correction: {lens.RootElement.GetProperty("largestShiftPixels").GetDouble():0.##} sensor pixels maximum shift.");
+            string summary = $"Expanded mosaic canvas: {state.Width:N0} × {state.Height:N0}, {state.Channels} channel(s)." + lensNote;
+            if (notes.Length > 0) summary += " " + string.Join(" ", notes);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new ImageStackSession(handle, anchorPath)
+            {
+                CanvasNote = summary,
+                PlanningNotes = notes,
+                UnplacedOnSharedCanvas = unplaced,
+                NativeNoteCount = native.Length,
+                CanvasWidth = state.Width,
+                CanvasHeight = state.Height,
+                SensorRegions = MosaicResidualCell.ReadGrid(lens.RootElement),
+            };
+        }
+        catch { handle.Dispose(); throw; }
     }
 
     public static Task<ImageStackSession> OpenAsync(string referencePath, ImageStackOptions options,
@@ -1133,6 +1286,35 @@ internal sealed class ImageStackSession : IDisposable, IAsyncDisposable
 
         private static string? FullPathOrNull(string? path) =>
             string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path);
+    }
+}
+
+/// <summary>One filter's lights and masters on a shared mosaic canvas.</summary>
+internal sealed record MosaicCanvasChannel(IReadOnlyList<string> Paths, ImageStackCalibration Calibration)
+{
+    // Matches the core's CanvasChannel: camelCase, unknown fields refused.
+    internal static string ToJson(IEnumerable<(string[] Paths, string? Bias, string? Dark, string? Flat, double DarkExposureSeconds)> channels)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartArray();
+            foreach (var channel in channels)
+            {
+                writer.WriteStartObject();
+                writer.WriteStartArray("paths");
+                foreach (string path in channel.Paths) writer.WriteStringValue(path);
+                writer.WriteEndArray();
+                if (channel.Bias is not null) writer.WriteString("bias", channel.Bias);
+                if (channel.Dark is not null) writer.WriteString("dark", channel.Dark);
+                if (channel.Flat is not null) writer.WriteString("flat", channel.Flat);
+                // Zero means no override, as in the single-filter opener.
+                if (channel.DarkExposureSeconds != 0) writer.WriteNumber("darkExposureSeconds", channel.DarkExposureSeconds);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
+        return System.Text.Encoding.UTF8.GetString(stream.ToArray());
     }
 }
 

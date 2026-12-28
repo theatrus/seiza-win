@@ -155,6 +155,12 @@ public sealed class SkyPanelGroupingTests
         var groups = analysis.SelectedGroups(frames.Select(f => f.Path).ToArray(), true);
         Assert.Equal(3, groups.Count);
         Assert.All(groups, group => Assert.Single(group.Inputs));
+        // It can connect them on a canvas both filters share.
+        Assert.Single(groups.Select(group => group.CanvasKey).Distinct());
+        Assert.NotNull(groups[0].CanvasKey);
+        // Without the bridge the two islands must not be forced together.
+        var islands = analysis.SelectedGroups([frames[0].Path, frames[2].Path], true);
+        Assert.Equal(2, islands.Select(group => group.CanvasKey).Distinct().Count());
     }
 
     [Fact]
@@ -165,6 +171,9 @@ public sealed class SkyPanelGroupingTests
         var analysis = new SkyPanelAnalysis(SkyPanelGrouping.Group(frames, overlaps), [],
             new Dictionary<string, SkySourceStamp>(), frames, overlaps);
         Assert.Equal("Sky field 2", Assert.Single(analysis.SelectedGroups([frames[1].Path], false)).Title);
+        // Separate fields never share a canvas.
+        Assert.Equal(2, analysis.SelectedGroups(frames.Select(f => f.Path).ToArray(), false)
+            .Select(group => group.CanvasKey).Distinct().Count());
     }
 
     [Fact]

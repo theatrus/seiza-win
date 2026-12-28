@@ -39,8 +39,10 @@ Requires Windows 11 24H2 or newer on x64. See [installation and signed updates](
 2. On **Stack**, keep **Fixed reference** for one field, or choose
    **Expanded mosaic** for overlapping fields. Lights are selected for you;
    calibration files in a mixed collection are matched automatically.
-   In **Expanded mosaic**, both [background corrections](docs/MOSAIC-STACKING.md#match-panel-backgrounds-in-overlaps)
-   start on. You can turn either off below the mode picker.
+   In **Expanded mosaic**, filter outputs share [one canvas](docs/MOSAIC-STACKING.md#one-canvas-for-every-filter)
+   and line up pixel for pixel, unless calibration files are matched automatically:
+   each filter then still has its own canvas. Both [background corrections](docs/MOSAIC-STACKING.md#match-panel-backgrounds-in-overlaps)
+   start on. You can turn any of them off below the mode picker.
 3. Choose **Stack…** and select an output. Seiza builds or reuses calibration
    masters, combines the lights, and opens the saved linear FITS result.
 

@@ -33,6 +33,14 @@ internal sealed record SkyPanelAnalysis(IReadOnlyList<SkyField> Fields,
             SkyField field = Fields[fieldIndex];
             string[] fieldPaths = field.Panels.SelectMany(panel => panel.Frames).Select(frame => frame.Path)
                 .Where(selected.Contains).ToArray();
+            // Lights connected through any filter's panels can share a canvas;
+            // islands left by a deselected bridge panel cannot.
+            int[] all = fieldPaths.Select(path => indexByPath[path]).ToArray();
+            var islandByPath = SkyPanelGrouping.Group(all.Select(i => frames[i]).ToArray(),
+                    all.Select(i => all.Select(j => overlaps[i][j]).ToArray()).ToArray())
+                .SelectMany(island => island.Panels.SelectMany(panel => panel.Frames)
+                    .Select(frame => (frame.Path, island.Id)))
+                .ToDictionary(pair => pair.Path, pair => pair.Id, StringComparer.OrdinalIgnoreCase);
             foreach (ImageStackGroup filter in ImageStackGrouping.Groups(fieldPaths, splitByFilter, filters))
             {
                 int[] channel = filter.Inputs.Select(path => indexByPath[path]).ToArray();
@@ -46,6 +54,7 @@ internal sealed record SkyPanelAnalysis(IReadOnlyList<SkyField> Fields,
                         regions[region].Panels.SelectMany(panel => panel.Frames).Select(frame => frame.Path).ToArray())
                     {
                         FieldTitle = $"Sky field {fieldIndex + 1}" + (regions.Count > 1 ? $" region {region + 1}" : string.Empty),
+                        CanvasKey = $"{field.Id}-{islandByPath[regions[region].Panels[0].Frames[0].Path]}",
                     });
             }
         }

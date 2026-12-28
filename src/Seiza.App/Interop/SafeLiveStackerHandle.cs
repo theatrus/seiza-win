@@ -8,7 +8,12 @@ internal sealed class SafeLiveStackerHandle : SafeHandleZeroOrMinusOneIsInvalid
         : base(ownsHandle: true)
     {
         SetHandle(handle);
+        if (!IsInvalid) Interlocked.Increment(ref s_open);
     }
+
+    private static int s_open;
+    /// <summary>Native stacks not yet finished or released, for leak tests.</summary>
+    internal static int OpenCount => Volatile.Read(ref s_open);
 
     internal nint Finish(out nint error)
     {
@@ -38,6 +43,7 @@ internal sealed class SafeLiveStackerHandle : SafeHandleZeroOrMinusOneIsInvalid
         if (liveHandle == 0)
         {
             SetHandleAsInvalid();
+            Interlocked.Decrement(ref s_open);
         }
         else
         {
@@ -48,6 +54,7 @@ internal sealed class SafeLiveStackerHandle : SafeHandleZeroOrMinusOneIsInvalid
     protected override bool ReleaseHandle()
     {
         NativeMethods.FreeLiveStacker(handle);
+        Interlocked.Decrement(ref s_open);
         return true;
     }
 }

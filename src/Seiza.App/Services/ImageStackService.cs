@@ -53,91 +53,145 @@ internal static partial class ImageStackService
                 needsFallback: job.Request.ChannelReferenceCandidates.Count > 1);
         }
 
+        Dictionary<int, SharedMosaicCanvas> canvases = SharedMosaicCanvas.Group(jobs);
+        if (canvases.Count > 0) StackingCoreCapabilities.Current.RequireSharedMosaicCanvas();
+
         int totalFrames = jobs.Sum(job => job.Request.Inputs.Count);
         int completedBeforeJob = 0;
         int acceptedBeforeJob = 0;
         int rejectedBeforeJob = 0;
-        var results = new List<ImageStackResult>(jobs.Count);
+        var results = new ImageStackResult?[jobs.Count];
+        var completedOutputs = new List<string>(jobs.Count);
+        var pending = Enumerable.Range(0, jobs.Count).ToList();
+        SharedMosaicCanvas? active = null;
 
-        foreach (ImageStackJob job in jobs)
+        try
         {
-            ImageStackResult result;
-            try
+            while (pending.Count > 0)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                // An output that does not exist yet can still alias another
-                // group's eventual output through a directory junction. Once
-                // the first is published, later final-name checks must retain it.
-                string[] protectedJobPaths = [.. protectedBatchSourcePaths,
-                    .. jobs.Where(other => !ReferenceEquals(other, job))
-                        .Select(other => other.Request.OutputPath)];
-                result = await StackAsync(
-                    job.Request,
-                    protectedJobPaths,
-                    update => progress?.Report(update with
+                // A started canvas runs to its last filter before anything
+                // else, so its handed-over stack is not held across other work.
+                int index = pending[0];
+                ImageStackResult result;
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    void Report(string title, ImageStackProgress update) => progress?.Report(update with
                     {
-                        Message = jobs.Count > 1
-                            ? $"{job.Group.Title}: {update.Message}"
-                            : update.Message,
+                        Message = jobs.Count > 1 ? $"{title}: {update.Message}" : update.Message,
                         CompletedFrames = completedBeforeJob + update.CompletedFrames,
                         TotalFrames = totalFrames,
                         AcceptedFrames = acceptedBeforeJob + update.AcceptedFrames,
                         RejectedFrames = rejectedBeforeJob + update.RejectedFrames,
-                    }),
-                    cancellationToken).ConfigureAwait(false);
+                    });
+
+                    SharedMosaicCanvas? canvas = active is { HasNext: true } ? active : canvases.GetValueOrDefault(index);
+                    MosaicOpening? opening = null;
+                    string? separateReason = null;
+                    if (canvas is not null)
+                    {
+                        if (!canvas.Planned)
+                        {
+                            await canvas.PlanAsync(update => Report("Shared canvas", update), cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                        if (canvas.HasNext)
+                        {
+                            active = canvas;
+                            // The filter whose light anchors the canvas runs first.
+                            index = canvas.NextJob;
+                            opening = canvas.Take();
+                        }
+                        else
+                        {
+                            // Every filter still waiting could not join the others.
+                            separateReason = canvas.SeparateReason(index);
+                            canvas = null;
+                        }
+                    }
+
+                    ImageStackJob job = jobs[index];
+                    try
+                    {
+                        // An output that does not exist yet can still alias another
+                        // group's eventual output through a directory junction. Once
+                        // the first is published, later final-name checks must retain it.
+                        string[] protectedJobPaths = [.. protectedBatchSourcePaths,
+                            .. jobs.Where(other => !ReferenceEquals(other, job))
+                                .Select(other => other.Request.OutputPath)];
+                        result = await StackAsync(
+                            job.Request,
+                            protectedJobPaths,
+                            update => Report(job.Group.Title, update),
+                            cancellationToken,
+                            opening,
+                            canvas,
+                            separateReason).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // The stack normally releases it; this covers a failure
+                        // before it took ownership.
+                        if (opening is not null) await opening.Session.DisposeAsync().ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new ImageStackBatchCanceledException(
+                        completedOutputs.ToArray(),
+                        cancellationToken);
+                }
+                catch (Exception exception) when (completedOutputs.Count > 0)
+                {
+                    throw new ImageStackBatchFailureException(
+                        exception,
+                        completedOutputs.ToArray());
+                }
+                pending.Remove(index);
+                results[index] = result;
+                completedOutputs.Add(result.OutputPath);
+                completedBeforeJob += jobs[index].Request.Inputs.Count;
+                acceptedBeforeJob += result.AcceptedFrames;
+                rejectedBeforeJob += result.RejectedFrames;
             }
-            catch (OperationCanceledException)
-            {
-                throw new ImageStackBatchCanceledException(
-                    results.Select(item => item.OutputPath).ToArray(),
-                    cancellationToken);
-            }
-            catch (Exception exception) when (results.Count > 0)
-            {
-                throw new ImageStackBatchFailureException(
-                    exception,
-                    results.Select(item => item.OutputPath).ToArray());
-            }
-            results.Add(result);
-            completedBeforeJob += job.Request.Inputs.Count;
-            acceptedBeforeJob += result.AcceptedFrames;
-            rejectedBeforeJob += result.RejectedFrames;
+        }
+        finally
+        {
+            foreach (SharedMosaicCanvas canvas in canvases.Values.Distinct())
+                await canvas.DisposeAsync().ConfigureAwait(false);
         }
 
-        return new ImageStackBatchResult(results);
+        return new ImageStackBatchResult(results.Select((result, index) =>
+            canvases.GetValueOrDefault(index)?.SharedNote(index) is string shared
+                ? result! with { CanvasNote = JoinNotes(result.CanvasNote, shared) }
+                : result!).ToArray());
     }
 
     private static async Task<ImageStackResult> StackAsync(
         ImageStackRequest request,
         IReadOnlyList<string> protectedBatchSourcePaths,
         Action<ImageStackProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        MosaicOpening? opening = null,
+        SharedMosaicCanvas? sharedCanvas = null,
+        string? separateReason = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (request.Options.CanvasMode == StackCanvasMode.Expanded)
+        bool pinnedReference = request.MosaicReferencePinned;
+        // A shared canvas has already ordered, prepared and planned this stack.
+        if (opening is not null) request = opening.Request;
+        else if (request.Options.CanvasMode == StackCanvasMode.Expanded)
+            request = await OrderExpandedAsync(request, progress, cancellationToken).ConfigureAwait(false);
+        if (opening is null)
         {
-            progress?.Invoke(new ImageStackProgress(ImageStackProgressPhase.Preparing,
-                request.PrestackedPanels ? "Ordering mosaic panels..." : "Ordering mosaic lights by capture time...", 0, request.Inputs.Count, 0, 0));
-            // The detector samples by index. Plan and push this same sequence.
-            string[] paths = await Task.Run(() =>
-                request.PrestackedPanels && request.MosaicReferencePath is null
-                    ? OrderMosaicPanels(request.Inputs, cancellationToken)
-                    : OrderMosaicInputs(request.Inputs, cancellationToken),
-                cancellationToken).ConfigureAwait(false);
-            ImageStackOptions options = request.Options.Copy();
-            options.LearnDefects = options.LearnDefects && paths.Length >= 3 &&
-                request.LibraryPlan is null && request.Calibration.DarkPath is null;
-            request = request with { Inputs = paths, Options = options };
-            if (request.MosaicReferencePath is string anchor)
-                request = request with { Inputs = request.InputsStartingWith(Path.GetFullPath(anchor)) };
+            progress?.Invoke(new ImageStackProgress(
+                ImageStackProgressPhase.Preparing,
+                request.Options.LearnDefects ? "Learning sensor defects from dithered lights…" : "Opening reference image…",
+                0,
+                request.Inputs.Count,
+                0,
+                0));
         }
-        progress?.Invoke(new ImageStackProgress(
-            ImageStackProgressPhase.Preparing,
-            request.Options.LearnDefects ? "Learning sensor defects from dithered lights…" : "Opening reference image…",
-            0,
-            request.Inputs.Count,
-            0,
-            0));
 
         LibraryPreparedPlan? plan = request.LibraryPlan;
         if (plan is not null)
@@ -146,16 +200,17 @@ internal static partial class ImageStackService
             if (request.Options.LearnDefects)
                 throw new InvalidOperationException("Turn off learned sensor defects when using graded per-light calibration.");
         }
-        ImageStackOptions preparedOptions = await StackDefectService.PrepareAsync(request.Inputs,
+        ImageStackOptions preparedOptions = opening?.Options ?? await StackDefectService.PrepareAsync(request.Inputs,
             request.Options, request.Calibration, cancellationToken).ConfigureAwait(false);
         ImageStackSession opened;
         StackAlignmentReferenceSelection? referenceSelection = null;
         if (preparedOptions.CanvasMode == StackCanvasMode.Expanded)
         {
-            progress?.Invoke(new ImageStackProgress(ImageStackProgressPhase.Preparing,
-                "Planning expanded mosaic canvas…", 0, request.Inputs.Count, 0, 0));
-            opened = await ImageStackSession.OpenExpandedAsync(request.Inputs, preparedOptions,
-                request.Calibration, plan, cancellationToken).ConfigureAwait(false);
+            opening ??= await OpenExpandedAsync(request, preparedOptions, plan, progress, cancellationToken)
+                .ConfigureAwait(false);
+            // The planner may have replaced an anchor that could not connect the mosaic.
+            request = opening.Request;
+            opened = opening.Session;
         }
         else if (plan is not null)
         {
@@ -291,6 +346,21 @@ internal static partial class ImageStackService
                 $"The stack needs at least two accepted frames. {reason}");
         }
 
+        // The next filter borrows this stack's grid, which finishing releases.
+        if (sharedCanvas is not null)
+        {
+            await sharedCanvas.HandOffAsync(
+                session,
+                message => progress?.Invoke(new ImageStackProgress(
+                    ImageStackProgressPhase.Preparing,
+                    message,
+                    request.Inputs.Count,
+                    request.Inputs.Count,
+                    counts.AcceptedFrames,
+                    counts.RejectedFrames + failedFrames)),
+                cancellationToken).ConfigureAwait(false);
+        }
+
         string? finalMeasurementWarning = await TryMeasureSnrAsync(
             session,
             counts.AcceptedFrames,
@@ -339,6 +409,10 @@ internal static partial class ImageStackService
                 await output.WriteFitsAsync(request.OutputPath, protectedBatchSourcePaths, cancellationToken)
                     .ConfigureAwait(false);
 
+                string? rejectionWarning = expanded
+                    ? MosaicRejectionWarning(dispositions, output.RejectedFrames + failedFrames,
+                        request.Inputs.Count, pinnedReference)
+                    : null;
                 return new ImageStackResult(
                     request.OutputPath,
                     output.AcceptedFrames,
@@ -355,7 +429,7 @@ internal static partial class ImageStackService
                     session.CanvasNote is string note
                         ? $"{note} " +
                           (mosaicScratch is null ? string.Empty : "Final integration ran with overlap matching enabled. ") +
-                          (request.MosaicReferencePath is null && !request.PrestackedPanels
+                          (request.MosaicReferencePath is null && !request.PrestackedPanels && opening?.AnchorReplaced != true
                               ? $"Newest first, starting with {Path.GetFileName(orderedInputs[0])}. "
                               : $"Using {Path.GetFileName(orderedInputs[0])} as the mosaic reference. ") +
                           (preparedOptions.LearnedDefects is JsonElement map
@@ -363,7 +437,10 @@ internal static partial class ImageStackService
                               : "Defect learning off.")
                         : null,
                     session.SensorRegions,
-                    coverage);
+                    coverage)
+                {
+                    MosaicWarning = JoinNotes(separateReason, opening?.AnchorNote, rejectionWarning),
+                };
             }
         }
         finally
