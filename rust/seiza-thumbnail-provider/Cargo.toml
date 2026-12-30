@@ -9,7 +9,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-quick-xml = "0.42.0"
+quick-xml = "0.43.0"
 seiza-fits.workspace = true
 seiza-xisf.workspace = true
 
