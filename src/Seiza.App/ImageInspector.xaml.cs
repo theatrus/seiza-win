@@ -85,7 +85,12 @@ public sealed partial class ImageInspector : UserControl
                 ? current.Type.Title()
                 : $"{processing.StretchStack.Stages.Count} stages · {current.Type.Title()}";
             ImageDetails.Add(new("Stretch", stretch));
-            if (processing.Ai is { } ai)
+            if (processing.Ai?.Sharpen is { } sharpen)
+                ImageDetails.Add(new("AI sharpen", sharpen is { Stars: null, Detail: null } ? "Model defaults"
+                    : $"Star width {sharpen.Stars ?? 0.46:P0} · detail width {sharpen.Detail ?? 0.35:P0}"));
+            if (processing.Ai is { StarRemoval: not null, Layer: var layer })
+                ImageDetails.Add(new("AI star removal", AiFileToolSettings.Title(layer)));
+            if (processing.Ai?.Noise is { } ai)
                 ImageDetails.Add(new("AI noise reduction", $"Grain {ai.High:P0} · mottle {ai.Low:P0}"));
             if (SupportsColorStretch(metadata))
             {

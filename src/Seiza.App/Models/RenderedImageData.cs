@@ -22,6 +22,8 @@ public sealed record RenderedImageData
     public int Width { get; }
     public int Height { get; }
     public ImageMetadata Metadata { get; init; }
+    /// <summary>What the AI steps reported, such as a missing catalog.</summary>
+    internal IReadOnlyList<string> AiNotes { get; init; } = [];
 }
 
 // WIC reads a seekable stream. Keep its offsets 64-bit even when the underlying

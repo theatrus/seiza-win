@@ -367,19 +367,19 @@ internal sealed class FitsImageProcessingConfiguration : IEquatable<FitsImagePro
         FitsBackgroundConfiguration? backgroundConfiguration,
         FitsDeconvolutionConfiguration? deconvolution = null,
         bool interactivePreview = false,
-        AiProcessing? ai = null)
+        AiProcessingStack? ai = null)
     {
         StretchStack = stretchStack.Clone();
         BackgroundConfiguration = backgroundConfiguration?.Clone();
         Deconvolution = deconvolution?.Clone();
         InteractivePreview = interactivePreview;
-        Ai = ai;
+        Ai = ai is { IsEmpty: true, ValidationMessage: null } ? null : ai;
     }
 
     public FitsStretchStack StretchStack { get; }
     public FitsBackgroundConfiguration? BackgroundConfiguration { get; }
     public FitsDeconvolutionConfiguration? Deconvolution { get; }
-    public AiProcessing? Ai { get; }
+    public AiProcessingStack? Ai { get; }
     public bool InteractivePreview { get; }
     public bool PreserveDisplaySamples { get; set; }
 
@@ -448,11 +448,7 @@ internal sealed class FitsImageProcessingConfiguration : IEquatable<FitsImagePro
                 writer.WriteNumber("max_correction", Deconvolution.MaxCorrection);
                 writer.WriteEndObject();
             }
-            if (includeAi && Ai is not null)
-            {
-                writer.WritePropertyName("aiNoiseReduction");
-                Ai.WriteJson(writer);
-            }
+            if (includeAi) Ai?.WriteJson(writer);
             if (InteractivePreview)
             {
                 writer.WriteBoolean("interactive_preview", true);
@@ -614,7 +610,7 @@ internal sealed class FitsImageProcessingConfiguration : IEquatable<FitsImagePro
             new FitsStretchStack(stages),
             backgroundConfiguration,
             deconvolution,
-            ai: root.TryGetProperty("aiNoiseReduction", out var ai) ? AiProcessing.ReadJson(ai) : null);
+            ai: AiProcessingStack.ReadJson(root));
         result.PreserveDisplaySamples = root.TryGetProperty("sample_domain", out JsonElement domain) &&
             domain.TryGetProperty("type", out JsonElement type) && type.GetString() == "physical-linear" &&
             domain.TryGetProperty("normalization", out JsonElement normalization) &&

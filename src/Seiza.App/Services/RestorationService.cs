@@ -23,71 +23,31 @@ internal sealed record RestorationBackend(string Name, string Label)
     public override string ToString() => Label;
 }
 
-internal sealed record AiFileDocument(AiFileModelResult Result, AiFileLayer Layer, string Original, string Stem)
+internal sealed record FileStamp(string Path, long Length, long Modified, string? Identity)
 {
-    internal string Path => Result.PathFor(Layer);
-    internal string? SavedPath { get; set; }
-    internal string Name => SavedPath is null ? $"{Stem}-{AiFileToolSettings.FileName(Layer)}" : System.IO.Path.GetFileName(SavedPath);
-    internal string Title => SavedPath is null ? $"{Name} · Unsaved" : Name;
+    internal static FileStamp Read(string path)
+    {
+        var file = new FileInfo(path);
+        return new(file.FullName.ToUpperInvariant(), file.Length, file.LastWriteTimeUtc.Ticks, WindowsFileIdentity.TryGet(path));
+    }
 }
 
-internal sealed class AiFileModelResult : IDisposable
+/// <summary>The linear files one tool wrote, in a folder of their own.</summary>
+internal sealed class AiFileModelResult(AiFileToolSettings settings) : IDisposable
 {
     private readonly string _directory = Directory.CreateTempSubdirectory("seiza-model-").FullName;
-    private int _references = 1;
 
-    // One owner per open document, plus any in-flight save or inference.
-    internal AiFileModelResult Retain()
-    {
-        Interlocked.Increment(ref _references);
-        return this;
-    }
-
-    internal AiFileModelResult(AiFileToolSettings settings) => Layers = settings.Layers;
-
-    internal IReadOnlyList<AiFileLayer> Layers { get; }
+    internal IReadOnlyList<AiFileLayer> Layers { get; } = settings.Layers;
     internal IReadOnlyList<string> Notes { get; set; } = [];
     internal string PathFor(AiFileLayer layer) => Path.Combine(_directory, AiFileToolSettings.FileName(layer));
-    internal string Request(AiFileToolSettings settings, CatalogStatus? catalog = null) => settings.Request(_directory, catalog);
+    internal string Request(AiFileToolSettings settings, CatalogStatus? catalog = null, ProcessingRegion? region = null) =>
+        settings.Request(_directory, catalog, region);
 
-    internal string SaveLayers(string parent, string name, CancellationToken token)
-    {
-        string staging = Path.Combine(parent, $".seiza-layers-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(staging);
-        try
-        {
-            foreach (AiFileLayer layer in Layers)
-            {
-                token.ThrowIfCancellationRequested();
-                File.Copy(PathFor(layer), Path.Combine(staging, AiFileToolSettings.FileName(layer)));
-            }
-            string target = Path.Combine(parent, name);
-            for (int suffix = 2; Directory.Exists(target) || File.Exists(target); suffix++)
-                target = Path.Combine(parent, $"{name} {suffix}");
-            token.ThrowIfCancellationRequested();
-            Directory.Move(staging, target);
-            return target;
-        }
-        finally { RestorationService.DeleteStagingDirectory(staging); }
-    }
-
-    internal void SaveLayer(AiFileLayer layer, string source, string destination, CancellationToken token)
-    {
-        void ProtectSource()
-        {
-            if (StackSourceIdentity.RefersToSameFile(source, destination) ||
-                Layers.Any(item => StackSourceIdentity.RefersToSameFile(PathFor(item), destination)))
-                throw new IOException("Choose a separate destination to preserve the source image.");
-        }
-        ProtectSource();
-        AtomicOutputFile.Write(destination, staged => File.Copy(PathFor(layer), staged), ProtectSource, token);
-    }
-
-    public void Dispose()
-    {
-        if (Interlocked.Decrement(ref _references) == 0) RestorationService.DeleteStagingDirectory(_directory);
-    }
+    public void Dispose() => RestorationService.DeleteStagingDirectory(_directory);
 }
+
+/// <summary>A tool with the model and catalogs it will use. Identity changes when any of them is replaced.</summary>
+internal sealed record AiFileToolRun(AiFileToolSettings Settings, InstalledNoiseModel Model, CatalogStatus? Catalog, string Identity);
 
 internal static class RestorationService
 {
@@ -341,82 +301,113 @@ internal static class RestorationService
         RestorationOptions options, ProcessingRegion? region, IProgress<RestorationProgress> progress, CancellationToken token) =>
         InStoreAsync(() => Run(input, model, options, region is not null, progress, token, region));
 
-    internal static async Task<AiFileModelResult> ProcessFileAsync(string input, AiFileToolSettings settings,
+    internal static async Task<AiFileToolRun> ResolveFileToolAsync(AiFileToolSettings settings,
         IProgress<RestorationProgress> progress, CancellationToken token)
     {
+        if (settings.ValidationMessage is { } validation) throw new InvalidOperationException(validation);
         token.ThrowIfCancellationRequested();
         if (!RestorationRuntime.CanLoad) await RestorationRuntime.InstallAsync(progress, token).ConfigureAwait(false);
         return await InStoreAsync(() =>
         {
             token.ThrowIfCancellationRequested();
-            var source = new FileInfo(input);
-            long length = source.Length;
-            DateTime modified = source.LastWriteTimeUtc;
-            var identity = WindowsFileIdentity.TryGet(input);
-            InstalledNoiseModel model = ListModels(settings.TaskName).FirstOrDefault(item => item.Name == settings.ModelName)
+            var model = ListModels(settings.TaskName).FirstOrDefault(item => item.Name == settings.ModelName)
                 ?? InstallStaged(staging => DownloadModel(settings.ModelName, staging, progress), token, settings.TaskName);
-            void CheckSource()
-            {
-                token.ThrowIfCancellationRequested();
-                source.Refresh();
-                if (!source.Exists || source.Length != length || source.LastWriteTimeUtc != modified ||
-                    WindowsFileIdentity.TryGet(input) != identity)
-                    throw new IOException("The source changed during processing. Run the tool again with a stable image.");
-            }
-            return RunFileModel(input, settings, model, progress, CheckSource, token);
+            string? directory = settings.Tool == AiFileTool.Starless ? CatalogSettingsStore.LoadCatalogDirectory() : null;
+            var catalog = directory is null ? null : SeizaCore.GetCatalogStatus(directory);
+            return new AiFileToolRun(settings, model, catalog, FileToolIdentity(model, catalog));
         }).ConfigureAwait(false);
     }
 
-    private static unsafe AiFileModelResult RunFileModel(string input, AiFileToolSettings settings, InstalledNoiseModel model,
-        IProgress<RestorationProgress> progress, Action checkSource, CancellationToken token)
+    private static string FileToolIdentity(InstalledNoiseModel model, CatalogStatus? catalog) => string.Join('|',
+        model.CardHash, ModelFiles(model), AiFileResultCache.Dependencies(RestorationRuntime.GetLibraryPath(), catalog));
+
+    // Graph/card replacement invalidates results even when the model name is unchanged.
+    internal static string ModelFiles(InstalledNoiseModel model) => string.Join('|',
+        Directory.EnumerateFiles(model.Path, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).Select(file => FileStamp.Read(file).ToString()));
+
+    internal static Task<AiFileModelResult> ProcessFileAsync(string input, FileStamp source, AiFileToolRun run,
+        ProcessingRegion? region, IProgress<RestorationProgress> progress, CancellationToken token) =>
+        InStoreAsync(() => RunFileModel(input, source, run, region, progress, token));
+
+    // Automatic asks for DirectML by name: the star removal card does not list it, so Seiza's own
+    // choice would be the CPU, which takes several times as long for the same result.
+    private static AiFileModelResult RunFileModel(string input, FileStamp source, AiFileToolRun run,
+        ProcessingRegion? region, IProgress<RestorationProgress> progress, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
+        if (run.Settings.Backend is { } chosen)
+            return RunFileModel(input, source, run, chosen, region, progress, token);
+        try { return RunFileModel(input, source, run, "directml", region, progress, token); }
+        catch (SeizaCoreException) when (!token.IsCancellationRequested)
+        {
+            // The CPU reports the same error when the image, not the GPU, is at fault.
+            progress.Report(new("DirectML could not run this model. Using the CPU…"));
+            var result = RunFileModel(input, source, run, "cpu", region, progress, token);
+            result.Notes = [.. result.Notes, $"DirectML could not run {run.Model.Name}, so the CPU did."];
+            return result;
+        }
+    }
+
+    private static AiFileModelResult RunFileModel(string input, FileStamp source, AiFileToolRun run, string requested,
+        ProcessingRegion? region, IProgress<RestorationProgress> progress, CancellationToken token)
+    {
+        void CheckInputs()
+        {
+            token.ThrowIfCancellationRequested();
+            if (!File.Exists(input) || FileStamp.Read(input) != source)
+                throw new IOException("The source changed during AI processing. Try again with a stable image.");
+            if (run.Identity != FileToolIdentity(run.Model, run.Catalog))
+                throw new IOException("The model, catalog or runtime changed during AI processing. Try again.");
+        }
+
+        CheckInputs();
+        var (settings, model, catalog, _) = run;
         bool starless = settings.Tool == AiFileTool.Starless;
-        string? catalogDirectory = starless ? CatalogSettingsStore.LoadCatalogDirectory() : null;
-        CatalogStatus? catalog = catalogDirectory is null ? null : SeizaCore.GetCatalogStatus(catalogDirectory);
-        var open = new JsonObject { ["library"] = RestorationRuntime.GetLibraryPath() };
-        if (settings.Backend is { } requested) open["backend"] = requested;
-        string options = open.ToJsonString();
+        string runtime = RestorationRuntime.GetLibraryPath();
+        string options = new JsonObject { ["library"] = runtime, ["backend"] = requested }.ToJsonString();
         progress.Report(new($"Opening {model.Name}…"));
         nint opened = starless ? NativeMethods.OpenStarlessModel(model.Path, options, out nint error)
             : NativeMethods.OpenSharpenModel(model.Path, options, out error);
         if (opened == 0) throw NativeString.TakeError(error, "Could not open the model.");
         if (error != 0) NativeMethods.FreeString(error);
         using var nativeModel = new SafeFileModelHandle(opened, starless);
-        checkSource();
-        nint provider = starless ? NativeMethods.StarlessBackend(nativeModel, out error)
-            : NativeMethods.SharpenBackend(nativeModel, out error);
-        if (provider == 0) throw NativeString.TakeError(error, "Could not identify the model backend.");
-        string backend = NativeString.TakeOwned(provider, string.Empty);
-        nuint tile = starless ? NativeMethods.StarlessTile(nativeModel) : NativeMethods.SharpenTile(nativeModel);
-        string version = Marshal.PtrToStringUTF8(NativeMethods.ModelOutputVersion())!;
-        string runtime = RestorationRuntime.GetLibraryPath();
-        string dependencies = AiFileResultCache.Dependencies(runtime, catalog);
-        progress.Report(new("Checking cached FITS files…"));
-        string key = AiFileResultCache.Key(AiFileResultCache.Digest(input, token), Path.GetExtension(input),
-            settings, model.CardHash, version, backend, tile, dependencies);
-        var cached = FileCache.Read(key, settings, token);
+        CheckInputs();
+
+        // Rectangle previews are transient and never enter the full-image disk cache.
+        string? key = null;
+        if (region is null)
+        {
+            nint provider = starless ? NativeMethods.StarlessBackend(nativeModel, out error)
+                : NativeMethods.SharpenBackend(nativeModel, out error);
+            if (provider == 0) throw NativeString.TakeError(error, "Could not identify the model backend.");
+            string backend = NativeString.TakeOwned(provider, string.Empty);
+            nuint tile = starless ? NativeMethods.StarlessTile(nativeModel) : NativeMethods.SharpenTile(nativeModel);
+            string version = Marshal.PtrToStringUTF8(NativeMethods.ModelOutputVersion())!;
+            progress.Report(new("Checking cached FITS files…"));
+            key = AiFileResultCache.Key(AiFileResultCache.Digest(input, token), Path.GetExtension(input),
+                settings, model.CardHash, version, backend, tile, AiFileResultCache.Dependencies(runtime, catalog));
+        }
+        var cached = key is null ? null : FileCache.Read(key, settings, token);
         var output = cached ?? new AiFileModelResult(settings);
         try
         {
             if (cached is null)
-                output.Notes = InferFile(input, settings, nativeModel, output, catalog, progress, token);
+                output.Notes = InferFile(input, settings, nativeModel, output, catalog, region, progress, token);
             else progress.Report(new("Using cached FITS files."));
-            checkSource();
-            if (dependencies != AiFileResultCache.Dependencies(runtime, catalog))
-                throw new IOException("The catalog or runtime changed during processing. Apply the tool again.");
-            if (cached is null) FileCache.Store(key, output, token);
-            checkSource();
+            CheckInputs();
+            if (cached is null && key is not null) FileCache.Store(key, output, token);
+            CheckInputs();
             return output;
         }
         catch { output.Dispose(); throw; }
     }
 
     private static unsafe string[] InferFile(string input, AiFileToolSettings settings, SafeFileModelHandle nativeModel,
-        AiFileModelResult output, CatalogStatus? catalog, IProgress<RestorationProgress> progress, CancellationToken token)
+        AiFileModelResult output, CatalogStatus? catalog, ProcessingRegion? region,
+        IProgress<RestorationProgress> progress, CancellationToken token)
     {
         bool starless = settings.Tool == AiFileTool.Starless;
-        string request = output.Request(settings, catalog);
+        string request = output.Request(settings, catalog, region);
         nint error;
         token.ThrowIfCancellationRequested();
         nint signal = NativeMethods.CreateCancelSignal();

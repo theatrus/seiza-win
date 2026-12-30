@@ -54,7 +54,7 @@ public sealed partial class FitsStretchWindow : Window
         FitsDeconvolutionConfiguration? deconvolution,
         bool supportsColor,
         bool preserveColor = false,
-        AiProcessing? ai = null,
+        AiProcessingStack? ai = null,
         ProcessingRegion? previewRegion = null)
     {
         InitializeComponent();
@@ -90,12 +90,6 @@ public sealed partial class FitsStretchWindow : Window
         ColorPanel.Visibility = supportsColor ? Visibility.Visible : Visibility.Collapsed;
         RefreshEditor();
         InitializeAi(ai, previewRegion ?? ProcessingRegion.Center(768, 768));
-    }
-
-    internal void UseTemporaryDocument()
-    {
-        ProcessingSaveHint.Text = "These steps apply in this window. Export includes them. Save FITS As saves the linear image.";
-        SaveButton.Content = "Apply changes";
     }
 
     internal Func<FitsStretchPreviewRequest, Task>? PreviewRequested { get; set; }
@@ -896,8 +890,9 @@ public sealed partial class FitsStretchWindow : Window
             .Select(stage => stage.ValidationMessage)
             .FirstOrDefault(candidate => candidate is not null) ??
             _background?.ValidationMessage ??
-            _deconvolution?.ValidationMessage ?? _ai?.ValidationMessage;
-        SaveButton.IsEnabled = message is null;
+            _deconvolution?.ValidationMessage ?? ResultAi?.ValidationMessage;
+        _isValid = message is null;
+        RefreshExport();
         ValidationInfoBar.Message = message ?? string.Empty;
         ValidationInfoBar.IsOpen = message is not null;
         return message is null;
@@ -906,7 +901,7 @@ public sealed partial class FitsStretchWindow : Window
     private void SchedulePreview()
     {
         int generation = ++_previewGeneration;
-        bool expensive = _background is not null || _deconvolution is not null || _ai is not null;
+        bool expensive = _background is not null || _deconvolution is not null || ResultAi is not null;
         _ = _previews.ScheduleAsync(expensive, token => RunPreviewAsync(generation, token));
     }
 
@@ -924,9 +919,9 @@ public sealed partial class FitsStretchWindow : Window
                 new FitsStretchStack(_stages),
                 _background,
                 _deconvolution,
-                interactivePreview: true, ai: _ai);
+                interactivePreview: true, ai: ResultAi);
             await PreviewRequested(new FitsStretchPreviewRequest(processing, cancellationToken,
-                _ai is not null && _useAiPreviewRegion ? _aiRegion : null, new Progress<RestorationProgress>(step =>
+                processing.Ai is not null && _useAiPreviewRegion ? _aiRegion : null, new Progress<RestorationProgress>(step =>
                 { if (generation == _previewGeneration && !cancellationToken.IsCancellationRequested) SetPreviewStatus(true, step.Message); })));
             if (generation == _previewGeneration && !cancellationToken.IsCancellationRequested)
             {
@@ -981,6 +976,7 @@ public sealed partial class FitsStretchWindow : Window
         PreviewOutlineChanged = null;
         SaveLinearAiRequested = null;
         _modelCancellation?.Cancel();
+        _exportCancellation?.Cancel();
         _completion.TrySetResult(false);
     }
 

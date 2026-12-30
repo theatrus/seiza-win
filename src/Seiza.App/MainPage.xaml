@@ -260,18 +260,6 @@
                 </AppBarButton.Icon>
             </AppBarButton>
 
-            <AppBarButton x:Name="FileToolsButton" Click="FileTools_Click" Label="Linear tools"
-                IsEnabled="False" ToolTipService.ToolTip="Sharpen or remove stars from the full linear image">
-                <AppBarButton.Icon><FontIcon Glyph="&#xE734;" /></AppBarButton.Icon>
-            </AppBarButton>
-            <AppBarButton x:Name="SaveLayerButton" Click="SaveLayer_Click" Label="Save FITS As…"
-                Visibility="Collapsed" ToolTipService.ToolTip="Save the linear result without display adjustments">
-                <AppBarButton.Icon><FontIcon Glyph="&#xE74E;" /></AppBarButton.Icon>
-                <AppBarButton.KeyboardAccelerators>
-                    <KeyboardAccelerator Key="S" Modifiers="Control" />
-                </AppBarButton.KeyboardAccelerators>
-            </AppBarButton>
-
             <AppBarButton
                 x:Name="SolveButton"
                 Click="Solve_Click"
@@ -427,21 +415,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ScrollViewer x:Name="FileToolsPane" Grid.Column="2" Width="310" Visibility="Collapsed"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                        <StackPanel Padding="16" Spacing="12">
-                            <Grid>
-                                <TextBlock Text="Linear tools" Style="{StaticResource SubtitleTextBlockStyle}" />
-                                <Button HorizontalAlignment="Right" Click="FileTools_Click" Style="{ThemeResource SubtleButtonStyle}"
-                                    AutomationProperties.Name="Hide linear tools">
-                                    <FontIcon Glyph="&#xE711;" />
-                                </Button>
-                            </Grid>
-                            <StackPanel x:Name="FileModelPanel" Spacing="10" />
-                        </StackPanel>
-                    </ScrollViewer>
 
                     <Border
                         x:Name="ImageBrowserPane"
@@ -822,12 +796,11 @@
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
                 TextTrimming="CharacterEllipsis" />
-            <StackPanel Grid.Column="2" Spacing="6" Orientation="Horizontal">
-                <Button x:Name="SaveSetButton" Click="SaveSet_Click" Content="Save FITS Layer Set…" Visibility="Collapsed" />
-                <Button x:Name="RevertLayerButton" Click="RevertLayer_Click" Content="Revert to Original" Visibility="Collapsed" />
-                <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="{x:Bind ViewModel.PositionText, Mode=OneWay}" />
-            </StackPanel>
+            <TextBlock
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.PositionText, Mode=OneWay}" />
         </Grid>
     </Grid>
 </Page>

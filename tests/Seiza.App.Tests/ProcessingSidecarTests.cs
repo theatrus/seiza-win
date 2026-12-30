@@ -23,7 +23,7 @@ public sealed class ProcessingSidecarTests : IDisposable
             new FitsBackgroundConfiguration { Strength = 0.65 },
             new FitsDeconvolutionConfiguration { Amount = 0.4 },
             interactivePreview: true,
-            ai: new AiProcessing { Model = "noise-v1-d33", High = 0.4, Low = 0.7, Backend = "directml", DeviceId = 1, Tile = 512, Precision = "f16", Scale = 8 })
+            ai: new(new AiProcessing { Model = "noise-v1-d33", High = 0.4, Low = 0.7, Backend = "directml", DeviceId = 1, Tile = 512, Precision = "f16", Scale = 8 }))
         { PreserveDisplaySamples = true };
 
         await ProcessingSidecarService.SaveAsync(image, recipe);
@@ -52,7 +52,7 @@ public sealed class ProcessingSidecarTests : IDisposable
     public async Task DisablingAiAndUndoingArePersistedAsCompleteReplacementRecipes()
     {
         string image = Path.Combine(_directory, "nebula.fits");
-        var on = new FitsImageProcessingConfiguration(FitsStretchStack.Default, null, ai: new AiProcessing { High = 0.4 });
+        var on = new FitsImageProcessingConfiguration(FitsStretchStack.Default, null, ai: new(new AiProcessing { High = 0.4 }));
         await ProcessingSidecarService.SaveAsync(image, on);
         await ProcessingSidecarService.SaveAsync(image, FitsImageProcessingConfiguration.Default);
         Assert.Null((await ProcessingSidecarService.ReadAsync(image))!.Ai);
@@ -83,7 +83,7 @@ public sealed class ProcessingSidecarTests : IDisposable
         canceled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ProcessingSidecarService.SaveAsync(
             image, FitsImageProcessingConfiguration.Default, canceled.Token));
-        var invalid = new FitsImageProcessingConfiguration(FitsStretchStack.Default, null, ai: new AiProcessing { High = 2 });
+        var invalid = new FitsImageProcessingConfiguration(FitsStretchStack.Default, null, ai: new(new AiProcessing { High = 2 }));
         await Assert.ThrowsAsync<InvalidOperationException>(() => ProcessingSidecarService.SaveAsync(image, invalid));
         Assert.Equal(original, await File.ReadAllTextAsync(ProcessingSidecarService.PathFor(image)));
         Assert.Single(Directory.GetFiles(_directory));

@@ -32,7 +32,83 @@ internal sealed record AiProcessing
 
 internal enum AiFileTool { Starless, Sharpen }
 
-internal enum AiFileLayer { Starless, Stars, Spikes, Galaxies, Sharpened }
+internal enum AiFileLayer { Starless, Stars, Spikes, Galaxies, Sharpened, Denoised }
+
+/// <summary>Sharpen, then star removal, then noise reduction on the selected layer.</summary>
+internal sealed record AiProcessingStack(AiProcessing? Noise = null, AiFileToolSettings? Sharpen = null,
+    AiFileToolSettings? StarRemoval = null, AiFileLayer Layer = AiFileLayer.Starless)
+{
+    internal bool IsEmpty => Noise is null && Sharpen is null && StarRemoval is null;
+
+    internal AiFileLayer Output => Noise is not null ? AiFileLayer.Denoised
+        : StarRemoval is null ? AiFileLayer.Sharpened : Layer;
+
+    internal IReadOnlyList<AiFileLayer> AvailableOutputs =>
+        [.. Sharpen?.Layers ?? [], .. StarRemoval?.Layers ?? [], .. Noise is null ? Array.Empty<AiFileLayer>() : [AiFileLayer.Denoised]];
+
+    internal string? ValidationMessage =>
+        Sharpen is { Tool: not AiFileTool.Sharpen } || StarRemoval is { Tool: not AiFileTool.Starless } ||
+        !(StarRemoval?.Layers.Contains(Layer) ?? Layer == AiFileLayer.Starless)
+            ? "Invalid AI processing stage or layer."
+            : Sharpen?.ValidationMessage ?? StarRemoval?.ValidationMessage ?? Noise?.ValidationMessage;
+
+    internal static bool IndependentOfGalaxies(AiFileLayer layer) => layer is AiFileLayer.Stars or AiFileLayer.Spikes;
+
+    internal IEnumerable<(AiFileToolSettings Settings, ProcessingRegion? Region)> FileStages(ProcessingRegion? region)
+    {
+        // The star fit must see consistent inputs across the entire field.
+        if (Sharpen is not null) yield return (Sharpen, StarRemoval is null ? region : null);
+        if (StarRemoval is not null)
+            // Stars and spikes do not depend on galaxy retention. Only a transient
+            // preview of those layers can skip galaxy separation.
+            yield return (region is not null && IndependentOfGalaxies(Layer) ? StarRemoval with { Galaxies = 1 } : StarRemoval, region);
+    }
+
+    /// <summary>The shortest pipeline that produces every requested full-size file.
+    /// Noise reduction uses the layer being viewed, even when it isn't exported itself.</summary>
+    internal AiProcessingStack Exporting(IReadOnlyCollection<AiFileLayer> outputs)
+    {
+        if (outputs.Count == 0 || outputs.Any(item => !AvailableOutputs.Contains(item)))
+            throw new InvalidOperationException("Choose an available FITS output.");
+        var request = this;
+        if (!outputs.Contains(AiFileLayer.Denoised))
+        {
+            var split = StarRemoval?.Layers.Where(outputs.Contains).ToArray() ?? [];
+            request = split.Length > 0 ? this with { Noise = null, Layer = split[0] }
+                : this with { Noise = null, StarRemoval = null, Layer = AiFileLayer.Starless };
+        }
+        if (request.ValidationMessage is { } message) throw new InvalidOperationException(message);
+        return request;
+    }
+
+    // The recipe keys are shared with the Mac app. The preview rectangle is never written.
+    internal void WriteJson(Utf8JsonWriter writer)
+    {
+        if (Noise is not null) { writer.WritePropertyName("aiNoiseReduction"); Noise.WriteJson(writer); }
+        if (Sharpen is not null) { writer.WritePropertyName("aiSharpen"); Sharpen.WriteJson(writer); }
+        if (StarRemoval is not null) { writer.WritePropertyName("aiStarRemoval"); StarRemoval.WriteJson(writer); }
+        if (Layer != AiFileLayer.Starless) writer.WriteString("aiLayer", Layer.ToString().ToLowerInvariant());
+    }
+
+    internal static AiProcessingStack? ReadJson(JsonElement root)
+    {
+        static JsonElement? Find(JsonElement root, string key) =>
+            root.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
+        var stack = new AiProcessingStack(
+            Find(root, "aiNoiseReduction") is { } noise ? AiProcessing.ReadJson(noise) : null,
+            Find(root, "aiSharpen") is { } sharpen ? AiFileToolSettings.ReadJson(sharpen) : null,
+            Find(root, "aiStarRemoval") is { } split ? AiFileToolSettings.ReadJson(split) : null,
+            Find(root, "aiLayer") is not { } layer ? AiFileLayer.Starless : layer.GetString() switch
+            {
+                "starless" => AiFileLayer.Starless,
+                "stars" => AiFileLayer.Stars,
+                "spikes" => AiFileLayer.Spikes,
+                "galaxies" => AiFileLayer.Galaxies,
+                _ => throw new FormatException("This AI output layer is not supported."),
+            });
+        return stack.IsEmpty && stack.Layer == AiFileLayer.Starless ? null : stack;
+    }
+}
 
 internal sealed record AiFileToolSettings(AiFileTool Tool, string? Backend = null,
     double? Halos = null, double? Galaxies = null, double? Stars = null, double? Detail = null)
@@ -43,10 +119,45 @@ internal sealed record AiFileToolSettings(AiFileTool Tool, string? Backend = nul
     internal AiFileLayer[] Layers => Tool == AiFileTool.Sharpen ? [AiFileLayer.Sharpened]
         : [AiFileLayer.Starless, AiFileLayer.Stars, AiFileLayer.Spikes, AiFileLayer.Galaxies];
 
+    internal static string Title(AiFileLayer layer) => layer == AiFileLayer.Spikes ? "Diffraction spikes" : layer.ToString();
+
+    internal string? ValidationMessage => Backend is not (null or "cpu") ? "Choose Automatic or CPU for this AI model."
+        : new[] { Halos, Galaxies }.Any(value => value is { } share && !(share is >= 0 and <= 1))
+            ? "Halos and galaxies to keep must be between 0 and 1."
+        : new[] { Stars, Detail }.Any(value => value is { } width && !(width is > 0 and <= 1))
+            ? "Star and detail widths must be greater than 0 and at most 1." : null;
+
+    internal void WriteJson(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("tool", TaskName);
+        if (Backend is not null) writer.WriteString("backend", Backend);
+        if (Halos is { } halos) writer.WriteNumber("halos", halos);
+        if (Galaxies is { } galaxies) writer.WriteNumber("galaxies", galaxies);
+        if (Stars is { } stars) writer.WriteNumber("stars", stars);
+        if (Detail is { } detail) writer.WriteNumber("detail", detail);
+        writer.WriteEndObject();
+    }
+
+    internal static AiFileToolSettings ReadJson(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("tool", out var tool))
+            throw new FormatException("Invalid AI processing settings.");
+        double? Number(string key) => value.TryGetProperty(key, out var number) && number.ValueKind != JsonValueKind.Null
+            ? number.GetDouble() : null;
+        return new(tool.GetString() switch
+        {
+            "starless" => AiFileTool.Starless,
+            "sharpen" => AiFileTool.Sharpen,
+            _ => throw new FormatException("This AI processing tool is not supported."),
+        }, value.TryGetProperty("backend", out var backend) ? backend.GetString() : null,
+            Number("halos"), Number("galaxies"), Number("stars"), Number("detail"));
+    }
+
     internal static string FileName(AiFileLayer layer) => layer == AiFileLayer.Spikes
         ? "diffraction-spikes.fits" : layer.ToString().ToLowerInvariant() + ".fits";
 
-    internal string Request(string outputDirectory, CatalogStatus? catalog = null)
+    internal string Request(string outputDirectory, CatalogStatus? catalog = null, ProcessingRegion? region = null)
     {
         static void Add(JsonObject request, string key, double? value, bool allowZero)
         {
@@ -75,11 +186,13 @@ internal sealed record AiFileToolSettings(AiFileTool Tool, string? Backend = nul
             if (catalog is not null)
             {
                 var sources = new JsonObject();
-                if (catalog.StarCatalog.Path is { } stars) sources["starData"] = stars;
-                if (catalog.Objects.Path is { } objects) sources["objects"] = objects;
+                if (catalog.StarCatalog is { Available: true, Path: { } stars }) sources["starData"] = stars;
+                if (catalog.Objects is { Available: true, Path: { } objects }) sources["objects"] = objects;
                 request["sources"] = sources;
             }
         }
+        if (region is not null)
+            request["region"] = new JsonObject { ["x"] = region.X, ["y"] = region.Y, ["width"] = region.Width, ["height"] = region.Height };
         return request.ToJsonString();
     }
 }

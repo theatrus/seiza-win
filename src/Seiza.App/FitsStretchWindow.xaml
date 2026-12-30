@@ -34,15 +34,53 @@
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                         <StackPanel Spacing="10">
-                            <ToggleSwitch x:Name="AiToggle" Header="AI noise reduction" OffContent="Off" OnContent="On" Toggled="AiToggle_Toggled" />
-                            <Expander x:Name="AiSettings" Header="Noise reduction settings and preview" IsExpanded="False"
+                            <TextBlock Text="AI steps run on linear data before the steps below. Models install automatically on first use."
+                                TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ToggleSwitch x:Name="SharpenToggle" Header="AI sharpen" OffContent="Off" OnContent="On" Toggled="FileStageToggle_Toggled" />
+                            <Expander x:Name="SharpenSettings" Header="Sharpen settings" Visibility="Collapsed"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                                <StackPanel Spacing="10">
-                                    <TextBlock Text="Reduce grain and mottle before the following steps. The recommended model installs automatically."
-                                        TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <StackPanel x:Name="AiParameterPanel" Spacing="10" />
-                                </StackPanel>
+                                <StackPanel x:Name="SharpenPanel" Spacing="10" />
                             </Expander>
+                            <ToggleSwitch x:Name="StarRemovalToggle" Header="AI star removal" OffContent="Off" OnContent="On" Toggled="FileStageToggle_Toggled" />
+                            <Expander x:Name="StarRemovalSettings" Header="Star removal settings" Visibility="Collapsed"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel x:Name="StarRemovalPanel" Spacing="10" />
+                            </Expander>
+                            <ToggleSwitch x:Name="AiToggle" Header="AI noise reduction" OffContent="Off" OnContent="On" Toggled="AiToggle_Toggled" />
+                            <Expander x:Name="AiSettings" Header="Noise reduction settings" Visibility="Collapsed"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel x:Name="AiParameterPanel" Spacing="10" />
+                            </Expander>
+                            <StackPanel x:Name="AiSharedPanel" Spacing="10" Visibility="Collapsed">
+                                <ComboBox x:Name="AiOutputPicker" Header="Output" HorizontalAlignment="Stretch"
+                                    ToolTipService.ToolTip="Choose the layer to view and use for noise reduction"
+                                    SelectionChanged="AiOutputPicker_SelectionChanged" />
+                                <ComboBox x:Name="AiPreviewPicker" Header="Preview area" HorizontalAlignment="Stretch"
+                                    SelectionChanged="AiPreviewPicker_SelectionChanged" />
+                                <TextBlock x:Name="AiRegionText" TextWrapping="Wrap" />
+                                <StackPanel x:Name="AiRegionControls" Orientation="Horizontal" Spacing="16">
+                                    <Button Click="SelectAiRegion_Click" Content="Select preview rectangle…" />
+                                    <CheckBox x:Name="AiOutlineToggle" Content="Show rectangle outline" IsChecked="True"
+                                        Checked="AiOutlineToggle_Changed" Unchecked="AiOutlineToggle_Changed" />
+                                </StackPanel>
+                                <TextBlock x:Name="AiStageHint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="AiNotesText" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="SaveLinearAiButton" Click="SaveLinearAi_Click" Content="Save linear AI FITS…"
+                                        ToolTipService.ToolTip="Save the selected output before background correction and stretch" />
+                                    <Button x:Name="SaveOutputsButton" Content="Save outputs…">
+                                        <Button.Flyout>
+                                            <Flyout x:Name="SaveOutputsFlyout" Opening="SaveOutputsFlyout_Opening">
+                                                <StackPanel x:Name="OutputChoices" Spacing="8" MinWidth="240" />
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                    <Button x:Name="CancelExportButton" Click="CancelExport_Click" Content="Cancel export" Visibility="Collapsed" />
+                                </StackPanel>
+                                <TextBlock x:Name="AiExportStatus" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+                                <Button x:Name="OpenOutputsButton" Click="OpenOutputs_Click" Content="Open" Visibility="Collapsed" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -230,7 +268,7 @@
                     TextWrapping="Wrap"
                     VerticalAlignment="Center" />
             </Grid>
-            <TextBlock x:Name="ProcessingSaveHint" Grid.Row="1"
+            <TextBlock Grid.Row="1"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="Save changes remembers these steps beside the image. Export saves the processed result."
                 TextWrapping="Wrap"

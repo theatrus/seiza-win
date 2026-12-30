@@ -6,8 +6,8 @@ using Seiza.App.Models;
 
 namespace Seiza.App.Services;
 
-/// <summary>Serialized by the model store gate. Documents own independent working copies,
-/// so pruning the disk cache never invalidates an open layer or an in-flight save.</summary>
+/// <summary>Full-image results only, serialized by the model store gate. Each reader gets its own
+/// working copy, so pruning the disk cache never invalidates a preview or an in-flight save.</summary>
 internal sealed class AiFileResultCache(string root, long budget = 4L << 30, int capacity = 12)
 {
     internal static string Digest(string path, CancellationToken token)
