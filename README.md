@@ -65,6 +65,8 @@ Open a linear FITS or XISF stack and choose **Processing**. Turn on **AI sharpen
 before background correction, deconvolution and stretch. Seiza downloads the
 recommended models on first use. Installed models process images locally.
 
+<img src="docs/images/ai-preview-controls.jpg" width="430" alt="Processing with AI star removal on, Starless selected as the output and the preview set to a rectangle">
+
 ### Preview and save
 
 Changing a setting updates the preview. It starts with the center 768 × 768 pixels.
@@ -111,8 +113,6 @@ Expand **Model and device** to select, download, update, verify or import
 models, or choose backend, precision, tile size and noise scale. The bundled
 runtime supports DirectML; its device index selects the GPU. Advanced runtime
 overrides still use `SEIZA_ONNXRUNTIME` before launch.
-
-![AI noise reduction with preview area and rectangle outline controls](docs/images/ai-preview-controls.jpg)
 
 ## Parallax videos and tours
 
