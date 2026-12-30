@@ -116,7 +116,7 @@ public sealed class PreviousImageCacheTests
         ExpectMiss(a, recipe, 3);
         ExpectMiss(null, recipe, 4);
         ExpectMiss(a, recipe.Clone(interactivePreview: true), 4);
-        ExpectMiss(a, new(recipe.StretchStack, null, ai: new AiProcessing()), 4);
+        ExpectMiss(a, new(recipe.StretchStack, null, ai: new(new AiProcessing())), 4);
         cache.Commit(a, recipe, Frame(1), 0);
         cache.Commit(Header(), recipe, Frame(2), 4);
         cache.Clear();

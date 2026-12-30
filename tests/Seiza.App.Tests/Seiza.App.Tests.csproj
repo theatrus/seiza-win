@@ -23,6 +23,7 @@
 
     <Compile Include="..\..\src\Seiza.App\Models\AiProcessing.cs" Link="Models\AiProcessing.cs" />
     <Compile Include="..\..\src\Seiza.App\Services\ProcessingResultCache.cs" Link="Services\ProcessingResultCache.cs" />
+    <Compile Include="..\..\src\Seiza.App\Services\AiFileResultCache.cs" Link="Services\AiFileResultCache.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Seiza.App\Interop\NativeMethods.ImageIo.cs" Link="Interop\NativeMethods.ImageIo.cs" />

@@ -8,9 +8,9 @@ a finished image into a camera tour with depth, motion, and titles. Seiza pairs
 a WinUI 3 interface and GPU-backed viewport with the shared
 [Seiza](https://github.com/theatrus/seiza) Rust imaging core.
 
-[Download Seiza Desktop for Windows 0.11.6 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.11.6/seiza-0.11.6-windows-x86_64.msi)
-· [0.11.6 release notes](docs/releases/v0.11.6.md)
-· [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.6/SHA256SUMS.txt)
+[Download Seiza Desktop for Windows 0.11.7 (x64)](https://github.com/theatrus/seiza-win/releases/download/v0.11.7/seiza-0.11.7-windows-x86_64.msi)
+· [0.11.7 release notes](docs/releases/v0.11.7.md)
+· [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.7/SHA256SUMS.txt)
 · [Previous versions](https://github.com/theatrus/seiza-win/releases)
 
 [Seiza Desktop website](https://seiza.fyi/#desktop-downloads) · [Desktop release notes](https://seiza.fyi/releases) · [Core, CLI, and libraries](https://github.com/theatrus/seiza) ·
@@ -60,51 +60,59 @@ calibration masters independently of a light stack.
 
 ## AI Models
 
-Open a linear FITS or XISF stack and choose **Processing**. Seiza downloads the
+Open a linear FITS or XISF stack and choose **Processing**. Turn on **AI sharpen**,
+**AI star removal** or **AI noise reduction**. They run in that order on linear data,
+before background correction, deconvolution and stretch. Seiza downloads the
 recommended models on first use. Installed models process images locally.
 
-### Sharpen and Star Removal
+<img src="docs/images/ai-preview-controls.jpg" width="430" alt="Processing with AI star removal on, Starless selected as the output and the preview set to a rectangle">
 
-Open **Processing → AI Sharpen and Star Removal**. Use **Sharpen** to adjust
-target star and detail widths from measured star profiles, preview the result, and
-save a separate linear FITS. Use **Star Removal → Split Layers** to preview and
-save a starless image, stars, diffraction spikes, and galaxies together as four
-aligned linear FITS files.
+### Preview and save
 
+Changing a setting updates the preview. It starts with the center 768 × 768 pixels.
+Choose **Select preview rectangle…** and drag on the image to inspect another area,
+up to 2048 × 2048 pixels, or choose **Preview area > Full image**. Uncheck **Show
+rectangle outline** to hide the border without rerunning processing. The rectangle
+is preview-only: **Save changes** applies AI to the full image, and **Cancel**
+returns to the image as it was. Undo, redo and copied adjustments retain the AI
+settings, and the Mac app reads the same saved recipe.
+
+**Export** saves the full processed image, including AI and the remaining steps.
+**Save linear AI FITS…** saves the selected output alone, before background
+correction and stretch. **Save outputs…** saves any of the sharpened, star removal
+and denoised images together in a new folder. Every file is linear floating point
+with the source geometry and model provenance, and the source stays unchanged.
+Seiza can reuse up to 12 recent full-image results across restarts, with a 4 GiB
+disk limit.
+
+### Sharpen and star removal
+
+**Sharpen** measures the star profiles, then uses the model defaults or your own
+star and detail widths. With star removal on, it always runs on the full image first.
+
+**Star removal** splits the image into **Starless**, **Stars**, **Diffraction spikes**
+and **Galaxies**. **Output** chooses the layer to view, process further and denoise.
 **Keep halos** and **Keep galaxies** move signal back into the starless image
 as you increase them. The controls start at zero for a full split. With an image
 plate solution, select **Gaia DR4 Solver G≤20** in catalog settings for more
-faint stars and use the installed object catalog for galaxy separation.
+faint stars and use the installed object catalog for galaxy separation. Separating
+galaxies measures the sky across the full image, even for a rectangle preview.
+
+**Automatic** runs both models on the GPU through DirectML, and on the CPU when the
+GPU cannot run them. Choose **CPU** under **Model and device** to use it every time.
 
 See the [model guide](https://seiza.fyi/models) for before-and-after examples.
 
 ### AI noise reduction
 
-Turn on **AI noise reduction** in the processing steps. The desktop app includes
-ONNX Runtime and uses the selected local device.
+Adjust **Grain reduction** and **Mottle reduction**. Preview inference is cached:
+changing strengths or downstream processing reuses the residuals. The desktop app
+includes ONNX Runtime and uses the selected local device.
 
-Adjust **Grain reduction** and **Mottle reduction** in the processing steps,
-before background correction, deconvolution and stretch. The initial preview
-uses the center 768 × 768 pixels. Choose **Select preview rectangle…** and drag
-on the image to inspect another area, up to 2048 × 2048 pixels. Preview inference
-is cached: changing strengths or downstream processing reuses the residuals.
-The rectangle is preview-only; **Save changes** applies AI across the full image.
-Choose **Preview area > Full image** to preview the entire frame, or uncheck
-**Show rectangle outline** to hide the border without rerunning processing.
-Switching back to **Selected rectangle** keeps the area you selected.
-Undo, redo and copied adjustments retain the AI settings.
-
-**Export** saves the full processed image, including AI and the remaining steps.
-**Save linear AI FITS…** saves noise reduction alone in linear floating-point
-samples, preserving source geometry and model provenance. Both use a separate
-output and leave the source unchanged.
-
-Expand **Model and device settings** to select, download, update, verify or import
+Expand **Model and device** to select, download, update, verify or import
 models, or choose backend, precision, tile size and noise scale. The bundled
 runtime supports DirectML; its device index selects the GPU. Advanced runtime
 overrides still use `SEIZA_ONNXRUNTIME` before launch.
-
-![AI noise reduction with preview area and rectangle outline controls](docs/images/ai-preview-controls.jpg)
 
 ## Parallax videos and tours
 
@@ -171,9 +179,17 @@ or add a custom image-mask plane with an explicit name and distance.
 See the [Windows parallax guide](docs/PARALLAX-VIDEO.md) for layer requirements,
 camera and tour controls, encoder availability and export limits.
 
-The current build uses Seiza/C ABI 0.73.3, stacking 0.87.0, Parallax
-0.45.0 and image-io 0.20.0 from published crates. Frame review uses
-the shared quality checks in seiza-analysis 0.36.0.
+The current build uses Seiza/C ABI 0.75.0, stacking 0.90.0, Parallax
+0.47.0 and image-io 0.20.0 from published crates. Frame review uses
+the shared quality checks in seiza-analysis 0.39.0.
+
+## New in 0.11.7
+
+Sharpen and star removal are steps in **Processing**, beside noise reduction.
+Preview them in a rectangle or on the full image, switch between the star removal
+layers, and choose which linear FITS files to save. Star removal runs on the GPU
+through DirectML. See [AI models](#ai-models) and the
+[0.11.7 release notes](docs/releases/v0.11.7.md).
 
 ## New in 0.11.6
 
@@ -1016,8 +1032,8 @@ remaining macOS and Windows integration work.
 
 ## Install
 
-Download the [Seiza Desktop for Windows (0.11.6 x64 MSI)](https://github.com/theatrus/seiza-win/releases/download/v0.11.6/seiza-0.11.6-windows-x86_64.msi).
-Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.6/SHA256SUMS.txt)
+Download the [Seiza Desktop for Windows (0.11.7 x64 MSI)](https://github.com/theatrus/seiza-win/releases/download/v0.11.7/seiza-0.11.7-windows-x86_64.msi).
+Its [SHA-256 checksums](https://github.com/theatrus/seiza-win/releases/download/v0.11.7/SHA256SUMS.txt)
 are published beside it. The installer places Seiza in
 `Program Files\Seiza for Windows` for every user, adds a shared **Seiza** shortcut to the Start menu, and registers `.fit`, `.fits`, `.fts`, and `.xisf` with Windows
 Default Apps. It also installs native Explorer thumbnail and Preview Pane
@@ -1093,7 +1109,7 @@ Build the self-contained all-users WiX MSI:
 ```powershell
 dotnet build packaging\windows\Seiza.App.wixproj `
   -c Release `
-  -p:SeizaVersion=0.11.6
+  -p:SeizaVersion=0.11.7
 ```
 
 The installer is written to `dist`. See the

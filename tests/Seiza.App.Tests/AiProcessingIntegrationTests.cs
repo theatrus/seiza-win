@@ -30,7 +30,7 @@ public sealed class AiProcessingIntegrationTests
             var messages = new List<string>();
             var progress = new InlineProgress<RestorationProgress>(step => messages.Add(step.Message));
             async Task Render(AiProcessing ai, ProcessingRegion area, bool identity = false) => await ImageRenderService.RenderAsync(source,
-                new FitsImageProcessingConfiguration(identity ? new FitsStretchStack([FitsStretchConfiguration.CreateIdentity()]) : FitsStretchStack.Default, null, ai: ai), maxDimension: 256,
+                new FitsImageProcessingConfiguration(identity ? new FitsStretchStack([FitsStretchConfiguration.CreateIdentity()]) : FitsStretchStack.Default, null, ai: new(ai)), maxDimension: 256,
                 region: area, progress: progress);
 
             await Render(settings, region);
@@ -67,21 +67,65 @@ public sealed class AiProcessingIntegrationTests
             var settings = new AiProcessing { Model = Environment.GetEnvironmentVariable("SEIZA_TEST_AI_MODEL"), Backend = "directml", DeviceId = 1 };
             var progress = new InlineProgress<RestorationProgress>(_ => { });
             await ImageRenderService.RenderAsync(source,
-                new FitsImageProcessingConfiguration(FitsStretchStack.Default, null, ai: settings),
+                new FitsImageProcessingConfiguration(FitsStretchStack.Default, null, ai: new(settings)),
                 region: new ProcessingRegion(10, 10, 64, 64), progress: progress);
-            await ImageRenderService.SaveLinearAiAsync(source, destination, settings, progress, CancellationToken.None);
+            await ImageRenderService.SaveLinearAiAsync(source, destination, new(settings), [AiFileLayer.Denoised], progress, CancellationToken.None);
             var header = ImageSourceService.ReadHeader(destination);
             Assert.Equal(128, header.Headers["NAXIS1"].GetInt32());
             Assert.Equal(96, header.Headers["NAXIS2"].GetInt32());
             Assert.False(header.Headers.ContainsKey("MDPREV"));
             Assert.Equal("LINEAR", header.Text("SEIZATRF"));
-            await Assert.ThrowsAsync<IOException>(() => ImageRenderService.SaveLinearAiAsync(source, source, settings, progress, CancellationToken.None));
+            await Assert.ThrowsAsync<IOException>(() => ImageRenderService.SaveLinearAiAsync(source, source, new(settings), [AiFileLayer.Denoised], progress, CancellationToken.None));
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ImageRenderService.SaveLinearAiAsync(source, Path.Combine(directory, "cancelled.fits"), settings, progress, cancelled.Token));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ImageRenderService.SaveLinearAiAsync(source, Path.Combine(directory, "cancelled.fits"), new(settings), [AiFileLayer.Denoised], progress, cancelled.Token));
             Assert.False(File.Exists(Path.Combine(directory, "cancelled.fits")));
         }
         finally { Directory.Delete(directory, recursive: true); }
     }
 
+    [AiProcessingIntegrationFact]
+    public async Task StarRemovalPreviewsARectangleReusesItsLayersAndExportsTheFullImage()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "seiza-ai-stack-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string source = Path.Combine(directory, "source" + Path.GetExtension(Environment.GetEnvironmentVariable("SEIZA_TEST_AI_IMAGE")));
+        File.Copy(Environment.GetEnvironmentVariable("SEIZA_TEST_AI_IMAGE")!, source);
+        try
+        {
+            var region = new ProcessingRegion(32, 32, 128, 96);
+            var messages = new List<string>();
+            var progress = new InlineProgress<RestorationProgress>(step => messages.Add(step.Message));
+            var stack = new AiProcessingStack(StarRemoval: new(AiFileTool.Starless, Galaxies: 0));
+            var preview = await AiProcessingService.PrepareAsync(source, stack, region, progress, CancellationToken.None);
+            Assert.Contains("Opening starless-v1-x74…", messages);
+            Assert.DoesNotContain("Checking cached FITS files…", messages);
+            Assert.True(ImageSourceService.ReadHeader(preview.Path).Headers.ContainsKey("MDPREV"));
+            // Automatic runs on the GPU when the runtime can, and says so when it cannot.
+            bool gpu = (await RestorationService.BackendsAsync()).Backends.Any(backend => backend.Name == "directml");
+            Assert.Equal(!gpu, preview.Notes.Contains("DirectML could not run starless-v1-x74, so the CPU did."));
+
+            messages.Clear();
+            var stars = await AiProcessingService.PrepareAsync(source, stack with { Layer = AiFileLayer.Stars }, region, progress, CancellationToken.None);
+            Assert.Equal("Using cached AI result", Assert.Single(messages));
+            Assert.Equal(preview.Files[AiFileLayer.Stars], stars.Path);
+
+            messages.Clear();
+            var saved = await ImageRenderService.SaveLinearAiAsync(source, directory, stack, [AiFileLayer.Starless, AiFileLayer.Stars], progress, CancellationToken.None);
+            Assert.Equal(["starless.fits", "stars.fits"], saved.Select(Path.GetFileName));
+            var original = ImageSourceService.ReadHeader(source);
+            Assert.All(saved, file =>
+            {
+                var header = ImageSourceService.ReadHeader(file);
+                Assert.False(header.Headers.ContainsKey("MDPREV"));
+                Assert.Equal(original.Headers["NAXIS1"].GetInt32(), header.Headers["NAXIS1"].GetInt32());
+                Assert.Equal(original.Headers["NAXIS2"].GetInt32(), header.Headers["NAXIS2"].GetInt32());
+            });
+
+            // Sharpen measures the rectangle in the context of the whole field, too.
+            var sharpened = await AiProcessingService.PrepareAsync(source, new(Sharpen: new(AiFileTool.Sharpen)), region, progress, CancellationToken.None);
+            Assert.True(ImageSourceService.ReadHeader(sharpened.Path).Headers.ContainsKey("MDPREV"));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
 }

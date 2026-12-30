@@ -56,6 +56,7 @@ public sealed partial class MainPage : Page, IDisposable
     private bool _didCheckForUpdates;
     private bool _disposed;
     private FitsStretchWindow? _stretchWindow;
+    private IReadOnlyList<string> _aiNotes = [];
     private ImageStackWindow? _stackWindow;
     private CalibrationMasterWindow? _masterWindow;
     private LiveStackWindow? _liveStackWindow;
@@ -561,21 +562,28 @@ public sealed partial class MainPage : Page, IDisposable
             _currentMetadata!.Headers.TryGetValue("SEIZAPCC", out var marker) && marker.ToString() == "GAIA",
             currentProcessing.Ai, ProcessingRegion.Center(_sourceWidth, _sourceHeight));
         _stretchWindow = window;
-        window.InitializeFileModelTools(path);
         window.PreviewRequested = request => PreviewStretchAsync(path, request);
         window.PickSymmetryPointRequested = BeginSymmetryPointPicker;
         window.PickPreviewRegionRequested = BeginProcessingRegionPicker;
         window.PreviewOutlineChanged = () => ImageCanvas.Invalidate();
-        window.SaveLinearAiRequested = async (ai, progress, token) =>
+        window.ShowAiNotes(_aiNotes);
+        window.SaveLinearAiRequested = async (ai, outputs, progress, token) =>
         {
-            var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(window.AppWindow.Id)
-            { SuggestedFileName = Path.GetFileNameWithoutExtension(path) + "-denoised" };
-            picker.FileTypeChoices.Add("Linear FITS", [".fits"]);
-            var destination = await picker.PickSaveFileAsync();
-            if (destination is null) return false;
-            await ImageRenderService.SaveLinearAiAsync(path, destination.Path, ai,
-                progress, token);
-            return true;
+            string? destination;
+            if (outputs.Count > 1)
+            {
+                var picker = new Microsoft.Windows.Storage.Pickers.FolderPicker(window.AppWindow.Id) { CommitButtonText = "Save here" };
+                destination = (await picker.PickSingleFolderAsync())?.Path;
+            }
+            else
+            {
+                var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(window.AppWindow.Id)
+                { SuggestedFileName = $"{Path.GetFileNameWithoutExtension(path)}-{Path.GetFileNameWithoutExtension(AiFileToolSettings.FileName(outputs.First()))}" };
+                picker.FileTypeChoices.Add("Linear FITS", [".fits"]);
+                destination = (await picker.PickSaveFileAsync())?.Path;
+            }
+            return destination is null ? null
+                : await ImageRenderService.SaveLinearAiAsync(path, destination, ai, outputs, progress, token);
         };
 
         try
@@ -1374,6 +1382,7 @@ public sealed partial class MainPage : Page, IDisposable
                 navigating ? PreviousImageCache.HistoryBudget() : null);
             _sourceWidth = image.Width;
             _sourceHeight = image.Height;
+            _aiNotes = image.AiNotes;
             _currentPath = path;
             _currentMetadata = image.Metadata;
             if (isNewImage && processingOverride is null)
@@ -1434,6 +1443,7 @@ public sealed partial class MainPage : Page, IDisposable
         { nextBitmap.Dispose(); return; }
         ClearProcessingRegionPreview();
         _processingPreviewRegion = request.Region;
+        _stretchWindow.ShowAiNotes(image.AiNotes);
         if (!ReferenceEquals(_bitmap, _committedBitmap))
         {
             _bitmap?.Dispose();
