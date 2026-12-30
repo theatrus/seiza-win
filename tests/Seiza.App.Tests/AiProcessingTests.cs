@@ -118,4 +118,108 @@ public sealed class AiFileToolTests
         }
         finally { Directory.Delete(parent, recursive: true); }
     }
+
+    [Fact]
+    public void CacheKeysCoverSourceSettingsModelVersionDeviceAndCatalog()
+    {
+        var settings = new AiFileToolSettings(AiFileTool.Starless, Halos: 0.1);
+        string Key(string source = "image", AiFileToolSettings? options = null, string card = "card",
+            string version = "1", string backend = "cpu", string catalog = "catalog") =>
+            AiFileResultCache.Key(source, ".fits", options ?? settings, card, version, backend, 256, catalog);
+        string key = Key();
+        Assert.Equal(key, Key(options: settings with { }));
+        Assert.NotEqual(key, Key(source: "changed"));
+        Assert.NotEqual(key, Key(options: settings with { Halos = 0.2 }));
+        Assert.NotEqual(key, Key(options: new AiFileToolSettings(AiFileTool.Sharpen)));
+        Assert.NotEqual(key, Key(card: "replacement"));
+        Assert.NotEqual(key, Key(version: "2"));
+        Assert.NotEqual(key, Key(backend: "directml"));
+        Assert.NotEqual(key, Key(catalog: "updated"));
+    }
+
+    [Fact]
+    public void RestartRestoresAllLayersAndNotesButRejectsCorruptionAndPartialResults()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var settings = new AiFileToolSettings(AiFileTool.Starless);
+            string key = new('A', 64);
+            var cache = new AiFileResultCache(root);
+            using (var result = new AiFileModelResult(settings))
+            {
+                result.Notes = ["no objects"];
+                foreach (var item in result.Layers) File.WriteAllText(result.PathFor(item), item.ToString());
+                cache.Store(key, result, CancellationToken.None);
+            }
+            var next = new AiFileResultCache(root);
+            using var loaded = next.Read(key, settings, CancellationToken.None);
+            Assert.NotNull(loaded);
+            Assert.Equal("no objects", Assert.Single(loaded.Notes));
+            foreach (var item in loaded.Layers) Assert.Equal(item.ToString(), File.ReadAllText(loaded.PathFor(item)));
+
+            string spikes = Path.Combine(root, key, "diffraction-spikes.fits");
+            File.WriteAllText(spikes, "broken");
+            Assert.Null(next.Read(key, settings, CancellationToken.None));
+            File.Delete(spikes);
+            Assert.Null(next.Read(key, settings, CancellationToken.None));
+            Assert.Equal("Spikes", File.ReadAllText(loaded.PathFor(AiFileLayer.Spikes)));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void LruEvictionAndClosingAnotherWindowLeaveLinearFitsSaveable()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string key = new('A', 64), other = new('B', 64);
+            var cache = new AiFileResultCache(root, capacity: 1);
+            var settings = new AiFileToolSettings(AiFileTool.Starless);
+            var result = new AiFileModelResult(settings);
+            foreach (var item in result.Layers) File.WriteAllText(result.PathFor(item), item.ToString());
+            cache.Store(key, result, CancellationToken.None);
+            using var window = result.Retain();
+            result.Dispose();
+            Directory.SetLastWriteTimeUtc(Path.Combine(root, key), DateTime.UtcNow.AddDays(-1));
+            cache.Store(other, window, CancellationToken.None);
+            Assert.False(Directory.Exists(Path.Combine(root, key)));
+            Assert.True(Directory.Exists(Path.Combine(root, other)));
+
+            string source = Path.Combine(root, "M31.fits");
+            File.WriteAllText(source, "input");
+            var document = new AiFileDocument(window, AiFileLayer.Spikes, source, "M31");
+            Assert.Equal("M31-diffraction-spikes.fits · Unsaved", document.Title);
+            string target = Path.Combine(root, document.Name);
+            Assert.Throws<IOException>(() => window.SaveLayer(document.Layer, source, source, CancellationToken.None));
+            Assert.Throws<OperationCanceledException>(() => window.SaveLayer(document.Layer, source, target, new CancellationToken(true)));
+            Assert.False(File.Exists(target));
+            window.SaveLayer(document.Layer, source, target, CancellationToken.None);
+            document.SavedPath = target;
+            Assert.Equal("M31-diffraction-spikes.fits", document.Title);
+            Assert.Equal("Spikes", File.ReadAllText(target));
+            Assert.Equal("input", File.ReadAllText(source));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void CanceledIncompleteAndOversizedRunsDoNotEnterTheCache()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string key = new('C', 64);
+            var cache = new AiFileResultCache(root);
+            using var result = new AiFileModelResult(new(AiFileTool.Sharpen));
+            cache.Store(key, result, CancellationToken.None);
+            Assert.Empty(Directory.GetFileSystemEntries(root));
+            File.WriteAllText(result.PathFor(AiFileLayer.Sharpened), "sharpened");
+            Assert.Throws<OperationCanceledException>(() => cache.Store(key, result, new CancellationToken(true)));
+            new AiFileResultCache(root, budget: 3).Store(key, result, CancellationToken.None);
+            Assert.Empty(Directory.GetFileSystemEntries(root));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
 }

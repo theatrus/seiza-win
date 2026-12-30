@@ -23,9 +23,25 @@ internal sealed record RestorationBackend(string Name, string Label)
     public override string ToString() => Label;
 }
 
+internal sealed record AiFileDocument(AiFileModelResult Result, AiFileLayer Layer, string Original, string Stem)
+{
+    internal string Path => Result.PathFor(Layer);
+    internal string? SavedPath { get; set; }
+    internal string Name => SavedPath is null ? $"{Stem}-{AiFileToolSettings.FileName(Layer)}" : System.IO.Path.GetFileName(SavedPath);
+    internal string Title => SavedPath is null ? $"{Name} · Unsaved" : Name;
+}
+
 internal sealed class AiFileModelResult : IDisposable
 {
     private readonly string _directory = Directory.CreateTempSubdirectory("seiza-model-").FullName;
+    private int _references = 1;
+
+    // One owner per open document, plus any in-flight save or inference.
+    internal AiFileModelResult Retain()
+    {
+        Interlocked.Increment(ref _references);
+        return this;
+    }
 
     internal AiFileModelResult(AiFileToolSettings settings) => Layers = settings.Layers;
 
@@ -55,18 +71,22 @@ internal sealed class AiFileModelResult : IDisposable
         finally { RestorationService.DeleteStagingDirectory(staging); }
     }
 
-    internal void SaveSharpened(string source, string destination, CancellationToken token)
+    internal void SaveLayer(AiFileLayer layer, string source, string destination, CancellationToken token)
     {
         void ProtectSource()
         {
-            if (StackSourceIdentity.RefersToSameFile(source, destination))
+            if (StackSourceIdentity.RefersToSameFile(source, destination) ||
+                Layers.Any(item => StackSourceIdentity.RefersToSameFile(PathFor(item), destination)))
                 throw new IOException("Choose a separate destination to preserve the source image.");
         }
         ProtectSource();
-        AtomicOutputFile.Write(destination, staged => File.Copy(PathFor(AiFileLayer.Sharpened), staged), ProtectSource, token);
+        AtomicOutputFile.Write(destination, staged => File.Copy(PathFor(layer), staged), ProtectSource, token);
     }
 
-    public void Dispose() => RestorationService.DeleteStagingDirectory(_directory);
+    public void Dispose()
+    {
+        if (Interlocked.Decrement(ref _references) == 0) RestorationService.DeleteStagingDirectory(_directory);
+    }
 }
 
 internal static class RestorationService
@@ -75,6 +95,7 @@ internal static class RestorationService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Seiza", "Restoration");
     private static readonly string ModelDirectory = Path.Combine(DataDirectory, "Models");
     private static readonly string PreviousDirectory = Path.Combine(DataDirectory, "Previous model");
+    private static readonly AiFileResultCache FileCache = new(Path.Combine(DataDirectory, "FileResults"));
     private static readonly SemaphoreSlim StoreGate = new(1, 1);
     internal static Task<NoiseModelCatalog> FetchCatalogAsync(CancellationToken token) => Task.Run(() =>
     {
@@ -334,31 +355,27 @@ internal static class RestorationService
             var identity = WindowsFileIdentity.TryGet(input);
             InstalledNoiseModel model = ListModels(settings.TaskName).FirstOrDefault(item => item.Name == settings.ModelName)
                 ?? InstallStaged(staging => DownloadModel(settings.ModelName, staging, progress), token, settings.TaskName);
-            var result = new AiFileModelResult(settings);
-            try
+            void CheckSource()
             {
-                result.Notes = RunFileModel(input, settings, model, result, progress, token);
                 token.ThrowIfCancellationRequested();
                 source.Refresh();
                 if (!source.Exists || source.Length != length || source.LastWriteTimeUtc != modified ||
                     WindowsFileIdentity.TryGet(input) != identity)
                     throw new IOException("The source changed during processing. Run the tool again with a stable image.");
-                return result;
             }
-            catch { result.Dispose(); throw; }
+            return RunFileModel(input, settings, model, progress, CheckSource, token);
         }).ConfigureAwait(false);
     }
 
-    private static unsafe string[] RunFileModel(string input, AiFileToolSettings settings, InstalledNoiseModel model,
-        AiFileModelResult output, IProgress<RestorationProgress> progress, CancellationToken token)
+    private static unsafe AiFileModelResult RunFileModel(string input, AiFileToolSettings settings, InstalledNoiseModel model,
+        IProgress<RestorationProgress> progress, Action checkSource, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         bool starless = settings.Tool == AiFileTool.Starless;
         string? catalogDirectory = starless ? CatalogSettingsStore.LoadCatalogDirectory() : null;
         CatalogStatus? catalog = catalogDirectory is null ? null : SeizaCore.GetCatalogStatus(catalogDirectory);
-        string request = output.Request(settings, catalog);
         var open = new JsonObject { ["library"] = RestorationRuntime.GetLibraryPath() };
-        if (settings.Backend is { } backend) open["backend"] = backend;
+        if (settings.Backend is { } requested) open["backend"] = requested;
         string options = open.ToJsonString();
         progress.Report(new($"Opening {model.Name}…"));
         nint opened = starless ? NativeMethods.OpenStarlessModel(model.Path, options, out nint error)
@@ -366,6 +383,41 @@ internal static class RestorationService
         if (opened == 0) throw NativeString.TakeError(error, "Could not open the model.");
         if (error != 0) NativeMethods.FreeString(error);
         using var nativeModel = new SafeFileModelHandle(opened, starless);
+        checkSource();
+        nint provider = starless ? NativeMethods.StarlessBackend(nativeModel, out error)
+            : NativeMethods.SharpenBackend(nativeModel, out error);
+        if (provider == 0) throw NativeString.TakeError(error, "Could not identify the model backend.");
+        string backend = NativeString.TakeOwned(provider, string.Empty);
+        nuint tile = starless ? NativeMethods.StarlessTile(nativeModel) : NativeMethods.SharpenTile(nativeModel);
+        string version = Marshal.PtrToStringUTF8(NativeMethods.ModelOutputVersion())!;
+        string runtime = RestorationRuntime.GetLibraryPath();
+        string dependencies = AiFileResultCache.Dependencies(runtime, catalog);
+        progress.Report(new("Checking cached FITS files…"));
+        string key = AiFileResultCache.Key(AiFileResultCache.Digest(input, token), Path.GetExtension(input),
+            settings, model.CardHash, version, backend, tile, dependencies);
+        var cached = FileCache.Read(key, settings, token);
+        var output = cached ?? new AiFileModelResult(settings);
+        try
+        {
+            if (cached is null)
+                output.Notes = InferFile(input, settings, nativeModel, output, catalog, progress, token);
+            else progress.Report(new("Using cached FITS files."));
+            checkSource();
+            if (dependencies != AiFileResultCache.Dependencies(runtime, catalog))
+                throw new IOException("The catalog or runtime changed during processing. Apply the tool again.");
+            if (cached is null) FileCache.Store(key, output, token);
+            checkSource();
+            return output;
+        }
+        catch { output.Dispose(); throw; }
+    }
+
+    private static unsafe string[] InferFile(string input, AiFileToolSettings settings, SafeFileModelHandle nativeModel,
+        AiFileModelResult output, CatalogStatus? catalog, IProgress<RestorationProgress> progress, CancellationToken token)
+    {
+        bool starless = settings.Tool == AiFileTool.Starless;
+        string request = output.Request(settings, catalog);
+        nint error;
         token.ThrowIfCancellationRequested();
         nint signal = NativeMethods.CreateCancelSignal();
         if (signal == 0) throw new SeizaCoreException("Could not create the cancellation signal.");

@@ -46,8 +46,6 @@
                         </StackPanel>
                     </Border>
 
-                    <StackPanel x:Name="FileModelPanel" />
-
                     <ToggleSwitch
                         x:Name="BackgroundToggle"
                         Header="Correct background gradient"
@@ -232,7 +230,7 @@
                     TextWrapping="Wrap"
                     VerticalAlignment="Center" />
             </Grid>
-            <TextBlock Grid.Row="1"
+            <TextBlock x:Name="ProcessingSaveHint" Grid.Row="1"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="Save changes remembers these steps beside the image. Export saves the processed result."
                 TextWrapping="Wrap"

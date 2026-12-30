@@ -40,6 +40,9 @@ public sealed partial class MainWindow : Window
         ? page.OpenPathAsync(path)
         : Task.CompletedTask;
 
+    internal Task OpenLayerAsync(Services.AiFileModelResult result, Models.AiFileLayer layer, string original, string stem) =>
+        RootFrame.Content is MainPage page ? page.OpenLayerAsync(result, layer, original, stem) : Task.CompletedTask;
+
     public Task OpenFolderAsync(string path) => RootFrame.Content is MainPage page
         ? page.OpenFolderAsync(path)
         : Task.CompletedTask;

@@ -78,6 +78,7 @@ public sealed partial class MainPage : Page, IDisposable
     public MainPage()
     {
         InitializeComponent();
+        InitializeFileModelTools();
         InitializeImageBrowser();
         ViewModel.PropertyChanged += (_, _) => UpdateVisualState();
         InspectorControl.SolveRequested += InspectorControl_SolveRequested;
@@ -545,7 +546,7 @@ public sealed partial class MainPage : Page, IDisposable
             }
             return;
         }
-        if (_currentPath is null || !SupportsAstronomyProcessing(_currentMetadata))
+        if (_fileModelCancellation is not null || _currentPath is null || !SupportsAstronomyProcessing(_currentMetadata))
         {
             return;
         }
@@ -553,7 +554,7 @@ public sealed partial class MainPage : Page, IDisposable
         string path = _currentPath;
         FitsImageProcessingConfiguration currentProcessing = _processingHistory.Current;
         var window = new FitsStretchWindow(
-            Path.GetFileName(path),
+            _fileDocument?.Name ?? Path.GetFileName(path),
             currentProcessing.StretchStack,
             currentProcessing.BackgroundConfiguration,
             currentProcessing.Deconvolution,
@@ -561,7 +562,8 @@ public sealed partial class MainPage : Page, IDisposable
             _currentMetadata!.Headers.TryGetValue("SEIZAPCC", out var marker) && marker.ToString() == "GAIA",
             currentProcessing.Ai, ProcessingRegion.Center(_sourceWidth, _sourceHeight));
         _stretchWindow = window;
-        window.InitializeFileModelTools(path);
+        if (_fileDocument is { SavedPath: null }) window.UseTemporaryDocument();
+        UpdateVisualState();
         window.PreviewRequested = request => PreviewStretchAsync(path, request);
         window.PickSymmetryPointRequested = BeginSymmetryPointPicker;
         window.PickPreviewRegionRequested = BeginProcessingRegionPicker;
@@ -1278,10 +1280,17 @@ public sealed partial class MainPage : Page, IDisposable
     private async Task<bool> LoadImageAsync(
         string path,
         bool preserveSolution = false,
-        FitsImageProcessingConfiguration? processingOverride = null)
+        FitsImageProcessingConfiguration? processingOverride = null,
+        AiFileDocument? applied = null, bool revert = false)
     {
         if (_disposed) return false;
+        // Browser entries keep their original paths. Only this window's working image changes.
+        var document = applied ?? (revert ? null : _fileDocuments.GetValueOrDefault(path));
+        if (LiveStackPath.Equals(_fileDocument?.Path, path)) document ??= _fileDocument;
+        if (document is not null) path = document.Path;
         bool isNewImage = !string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase);
+        if (applied is null && isNewImage) _fileModelCancellation?.Cancel();
+        if (!isNewImage && !revert) document ??= _fileDocument;
         bool resetStarAnalysis = StarAnalysisOverlayLifecycle.ShouldResetForLoad(
             isNewImage,
             preserveSolution);
@@ -1301,7 +1310,7 @@ public sealed partial class MainPage : Page, IDisposable
         {
             ResetSolveForImageChange();
         }
-        if (!preserveSolution)
+        if (!preserveSolution && applied is null)
         {
             _currentMetadata = null;
             InspectorControl.ClearMetadata();
@@ -1376,6 +1385,16 @@ public sealed partial class MainPage : Page, IDisposable
             _sourceHeight = image.Height;
             _currentPath = path;
             _currentMetadata = image.Metadata;
+            if (applied is not null || revert)
+            {
+                if (_fileDocuments.Remove(applied?.Original ?? path, out var old)) old.Result.Dispose();
+                if (applied is not null)
+                {
+                    applied.Result.Retain();
+                    _fileDocuments.Add(applied.Original, applied);
+                }
+            }
+            _fileDocument = document;
             if (isNewImage && processingOverride is null)
             {
                 _processingHistory.Reset(processing);
@@ -1386,9 +1405,9 @@ public sealed partial class MainPage : Page, IDisposable
             InspectorControl.ShowSourceCommentary(sourceHeader);
             ViewModel.CompleteLoading(path, image.Metadata);
             if (sidecarWarning is not null) ViewModel.ErrorMessage = sidecarWarning;
-            _ownerWindow?.SetDocumentTitle(Path.GetFileName(path));
-
-            FitImageToWindow();
+            UpdateFileTitle();
+            if (applied is null || _isFitToWindow) FitImageToWindow();
+            else ImageCanvas.Invalidate();
             _ = PrefetchThumbnailsAroundSelectionAsync();
             return true;
         }
@@ -1444,11 +1463,17 @@ public sealed partial class MainPage : Page, IDisposable
 
     private async Task SaveProcessingSidecarAsync(string path, FitsImageProcessingConfiguration processing)
     {
-        try { await ProcessingSidecarService.SaveAsync(path, processing); }
+        string target = path;
+        if (_fileDocument is { } document && LiveStackPath.Equals(document.Path, path))
+        {
+            if (document.SavedPath is null) return;
+            target = document.SavedPath;
+        }
+        try { await ProcessingSidecarService.SaveAsync(target, processing); }
         catch (Exception error)
         {
             if (!_disposed && string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
-                ViewModel.ErrorMessage = $"Processing applied, but couldn’t save {Path.GetFileName(ProcessingSidecarService.PathFor(path))}. These changes won’t be remembered when reopened. {error.Message}";
+                ViewModel.ErrorMessage = $"Processing applied, but couldn’t save {Path.GetFileName(ProcessingSidecarService.PathFor(target))}. These changes won’t be remembered when reopened. {error.Message}";
         }
     }
 
@@ -1886,6 +1911,7 @@ public sealed partial class MainPage : Page, IDisposable
             !ViewModel.IsExporting;
         CopyImageItem.IsEnabled = _bitmap is not null && !ViewModel.IsLoading;
         bool supportsAstronomyProcessing = SupportsAstronomyProcessing(_currentMetadata);
+        RefreshFileTools();
         CopyAdjustmentsItem.IsEnabled = supportsAstronomyProcessing && !ViewModel.IsLoading;
         PasteAdjustmentsItem.IsEnabled = supportsAstronomyProcessing && !ViewModel.IsLoading;
         ImageBrowserButton.IsEnabled = CanBrowseImages;
@@ -1909,7 +1935,7 @@ public sealed partial class MainPage : Page, IDisposable
         RedoStretchButton.IsEnabled =
             supportsAstronomyProcessing && _processingHistory.CanRedo && !ViewModel.IsLoading;
         StretchButton.IsEnabled =
-            supportsAstronomyProcessing && !ViewModel.IsLoading;
+            supportsAstronomyProcessing && !ViewModel.IsLoading && _fileModelCancellation is null;
         StretchButton.Label = "Processing";
         ToolTipService.SetToolTip(
             StretchButton,
@@ -2115,6 +2141,9 @@ public sealed partial class MainPage : Page, IDisposable
             return;
         }
         _disposed = true;
+        _fileModelCancellation?.Cancel();
+        foreach (var document in _fileDocuments.Values) document.Result.Dispose();
+        _fileDocuments.Clear();
         _projectAnalysisCancellation?.Cancel();
         CancelBrowserDiscovery();
         _loadGeneration++;

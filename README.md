@@ -60,16 +60,21 @@ calibration masters independently of a light stack.
 
 ## AI Models
 
-Open a linear FITS or XISF stack and choose **Processing**. Seiza downloads the
+Open a linear FITS or XISF stack. Seiza downloads the
 recommended models on first use. Installed models process images locally.
 
 ### Sharpen and Star Removal
 
-Open **Processing → AI Sharpen and Star Removal**. Use **Sharpen** to adjust
-target star and detail widths from measured star profiles, preview the result, and
-save a separate linear FITS. Use **Star Removal → Split Layers** to preview and
-save a starless image, stars, diffraction spikes, and galaxies together as four
-aligned linear FITS files.
+Open **Linear Tools** in the viewer. Choose **Sharpen** or **Star Removal**,
+adjust the settings, then select **Apply**. Each run uses the full linear image
+before the viewer’s **Processing** adjustments. Sharpen replaces the view with
+the sharpened image. Star Removal shows Starless in the current window and
+opens Stars, Diffraction Spikes, and Galaxies in separate windows.
+
+Use **Save FITS As** in each window for a linear copy, or **Save FITS Layer Set**
+in the Starless window for all four layers. **Export** includes the display
+adjustments. **Revert to Original** returns to the source image. Seiza can reuse
+up to 12 recent result sets across restarts, with a 4 GiB disk limit.
 
 **Keep halos** and **Keep galaxies** move signal back into the starless image
 as you increase them. The controls start at zero for a full split. With an image

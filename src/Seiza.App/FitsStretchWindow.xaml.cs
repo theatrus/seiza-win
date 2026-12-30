@@ -92,6 +92,12 @@ public sealed partial class FitsStretchWindow : Window
         InitializeAi(ai, previewRegion ?? ProcessingRegion.Center(768, 768));
     }
 
+    internal void UseTemporaryDocument()
+    {
+        ProcessingSaveHint.Text = "These steps apply in this window. Export includes them. Save FITS As saves the linear image.";
+        SaveButton.Content = "Apply changes";
+    }
+
     internal Func<FitsStretchPreviewRequest, Task>? PreviewRequested { get; set; }
 
     internal Action? PickSymmetryPointRequested { get; set; }
@@ -975,7 +981,6 @@ public sealed partial class FitsStretchWindow : Window
         PreviewOutlineChanged = null;
         SaveLinearAiRequested = null;
         _modelCancellation?.Cancel();
-        CloseFileModelTools();
         _completion.TrySetResult(false);
     }
 

@@ -69,6 +69,21 @@ internal static partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "seiza_file_restoration_free")]
     internal static partial void FreeRestoration(nint result);
 
+    [LibraryImport(LibraryName, EntryPoint = "seiza_model_output_version")]
+    internal static partial nint ModelOutputVersion();
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_starless_model_backend")]
+    internal static partial nint StarlessBackend(SafeFileModelHandle model, out nint error);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_sharpen_model_backend")]
+    internal static partial nint SharpenBackend(SafeFileModelHandle model, out nint error);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_starless_model_tile")]
+    internal static partial nuint StarlessTile(SafeFileModelHandle model);
+
+    [LibraryImport(LibraryName, EntryPoint = "seiza_sharpen_model_tile")]
+    internal static partial nuint SharpenTile(SafeFileModelHandle model);
+
     [LibraryImport(LibraryName, EntryPoint = "seiza_starless_model_open", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint OpenStarlessModel(string model, string options, out nint error);
 
